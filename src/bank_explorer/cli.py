@@ -204,7 +204,11 @@ def cmd_statements_check(cfg, args) -> int:
     for raw in args.paths:
         p = Path(raw).expanduser()
         files += sorted(p.rglob("*.pdf")) if p.is_dir() else [p]
+    from collections import defaultdict
+
+    from .statements.chain import check_chain
     ok = 0
+    groups = defaultdict(list)  # (folder, kind) -> statements, for the chain check
     for f in files:
         name = re.sub(r"\d{10,}", "<N>", f.name)
         try:
@@ -213,10 +217,17 @@ def cmd_statements_check(cfg, args) -> int:
             print(f"REJECTED  {name}  ({exc})")
             continue
         ok += 1
+        groups[(f.parent, st.kind)].append(st)
         print(f"OK        {name}  {st.kind}  {st.period_start}..{st.period_end}  "
               f"{len(st.operations)} operation(s)")
     print(f"{len(files)} file(s): {ok} OK, {len(files) - ok} rejected.")
-    return 0 if ok == len(files) else 1
+    issues = 0
+    for (folder, kind), sts in groups.items():
+        for issue in check_chain(sts):
+            issues += 1
+            print(f"CHAIN     {kind}: {issue}")
+    print(f"Chain between consecutive statements: {issues} issue(s).")
+    return 0 if ok == len(files) and not issues else 1
 
 
 def cmd_doctor(cfg, args) -> int:

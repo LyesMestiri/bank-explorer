@@ -118,6 +118,25 @@ class ParserTest(unittest.TestCase):
         with self.assertRaises(StatementError):
             bnp.parse(other)
 
+    def test_chain_checks(self):
+        from bank_explorer.statements.chain import check_chain
+
+        def stmt(name, start, end, opening, ops):
+            return bnp.parse(build(self.tmp / name, ops, opening, period=(start, end)))
+
+        a = stmt("a.pdf", (2026, 1, 21), (2026, 2, 21), 1000, [("05.02", "X", "05.02", -300, [])])
+        b = stmt("b.pdf", (2026, 2, 21), (2026, 3, 21), 700, [("05.03", "Y", "05.03", 200, [])])
+        self.assertEqual(check_chain([b, a]), [])  # contiguous, balances chain
+        broken = stmt("c.pdf", (2026, 2, 21), (2026, 3, 21), 999, [])
+        self.assertEqual(check_chain([a, broken]),
+                         ["BALANCE BREAK at 2026-02-21: closing differs from next opening"])
+        later = stmt("d.pdf", (2026, 4, 21), (2026, 5, 21), 900, [])
+        self.assertEqual(check_chain([a, later]), ["GAP between 2026-02-21 and 2026-04-21"])
+        self.assertEqual(check_chain([a, a]),
+                         ["DUPLICATE period 2026-01-21..2026-02-21 (identical balances)"])
+        overlap = stmt("e.pdf", (2026, 2, 1), (2026, 3, 1), 700, [])
+        self.assertTrue(check_chain([a, overlap])[0].startswith("OVERLAP"))
+
     def test_cli_check_prints_no_content(self):
         d = self.tmp / "stmts"
         d.mkdir()
@@ -131,6 +150,7 @@ class ParserTest(unittest.TestCase):
         self.assertIn("OK", text)
         self.assertIn("REJECTED", text)
         self.assertIn("2 file(s): 1 OK, 1 rejected", text)
+        self.assertIn("Chain between consecutive statements: 0 issue(s).", text)
         for leak in ("CAFE", "SALAIRE", "2000,00", "00000000000000000000000"):
             self.assertNotIn(leak, text + err.getvalue())
 
