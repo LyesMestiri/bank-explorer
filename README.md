@@ -8,7 +8,8 @@ bank's own app, and the tool can only read balances and transactions.
 No payment can be made.
 
 > Status: early. Command-line sync to SQLite + CSV export. A web interface
-> (Docker Compose, self-hosted) is planned.
+> (Docker Compose, self-hosted) and PDF statement import are planned: see
+> [ROADMAP.md](ROADMAP.md).
 
 ## How it works
 
