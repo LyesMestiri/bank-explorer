@@ -157,6 +157,23 @@ class ParserTest(unittest.TestCase):
         overlap = stmt("e.pdf", (2026, 2, 1), (2026, 3, 1), 700, [])
         self.assertTrue(check_chain([a, overlap])[0].startswith("OVERLAP"))
 
+    def test_cli_plan_reports_overlaps_without_content(self):
+        d = self.tmp / "plan"
+        d.mkdir()
+        one = [("05.02", "CARTE CAFE FICTIF", "05.02", -300, [])]
+        build(d / "a.pdf", one, 100000, period=((2026, 1, 21), (2026, 2, 21)))
+        build(d / "b.pdf", [], 100000 - 300, period=((2026, 2, 21), (2026, 3, 21)))
+        build(d / "c.pdf", [], 100000 - 300, period=((2026, 2, 25), (2026, 3, 1)))  # inside b
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = cli.main(["statements", "plan", str(d)])
+        text = out.getvalue()
+        self.assertIn("3 statement(s) -> 2 kept", text)
+        self.assertIn("REDUNDANT  2026-02-25..2026-03-01", text)
+        self.assertEqual(code, 0)
+        for leak in ("CAFE", "1000", "300"):
+            self.assertNotIn(leak, text)
+
     def test_cli_check_prints_no_content(self):
         d = self.tmp / "stmts"
         d.mkdir()

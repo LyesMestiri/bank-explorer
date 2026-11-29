@@ -230,6 +230,51 @@ def cmd_statements_check(cfg, args) -> int:
     return 0 if ok == len(files) and not issues else 1
 
 
+def cmd_statements_plan(cfg, args) -> int:
+    """Parse statements and show how overlapping ones would be stitched (dates and counts only)."""
+    from collections import defaultdict
+    from pathlib import Path
+    try:
+        from .statements import bnp
+    except ModuleNotFoundError:
+        print("PDF support needs the optional dependency: uv sync --extra pdf", file=sys.stderr)
+        return 1
+    from .statements.model import StatementError
+    from .statements.timeline import stitch
+
+    files: list[Path] = []
+    for raw in args.paths:
+        p = Path(raw).expanduser()
+        files += sorted(p.rglob("*.pdf")) if p.is_dir() else [p]
+    groups, rejected = defaultdict(list), 0
+    for f in files:
+        try:
+            st = bnp.parse(f)
+        except StatementError:
+            rejected += 1
+            continue
+        groups[(f.parent.name, st.kind)].append(st)
+    problems = rejected
+    print(f"{len(files)} file(s), {rejected} rejected by the parser.")
+    for (folder, kind), sts in sorted(groups.items()):
+        plan = stitch(sts)
+        modes = defaultdict(int)
+        for piece in plan.pieces:
+            modes[piece.mode] += 1
+        n_ops = sum(len(p.operations) for p in plan.pieces)
+        first, last = plan.pieces[0].statement, plan.pieces[-1].statement
+        print(f"[{folder} / {kind}] {len(sts)} statement(s) -> {len(plan.pieces)} kept "
+              f"({dict(modes)}), {n_ops} operation(s), {first.period_start}..{last.period_end}")
+        for a, b in plan.gaps:
+            print(f"  GAP        no statement between {a} and {b}")
+        for st in plan.redundant:
+            print(f"  REDUNDANT  {st.period_start}..{st.period_end} (already covered)")
+        for st, why in plan.unresolved:
+            print(f"  UNRESOLVED {st.period_start}..{st.period_end}: {why}")
+        problems += len(plan.gaps) + len(plan.unresolved)
+    return 1 if problems else 0
+
+
 def cmd_doctor(cfg, args) -> int:
     from .config import DEFAULT_CONFIG, _path
     config_path = _path(args.config or os.environ.get("BANK_EXPLORER_CONFIG", DEFAULT_CONFIG))
@@ -303,6 +348,9 @@ def build_parser() -> argparse.ArgumentParser:
     s = stsub.add_parser("check", help="parse and reconcile PDFs; prints OK / REJECTED only")
     s.add_argument("paths", nargs="+", help="PDF files or directories")
     s.set_defaults(func=cmd_statements_check, needs_config=False)
+    s = stsub.add_parser("plan", help="show how overlapping statements are stitched (dates only)")
+    s.add_argument("paths", nargs="+", help="PDF files or directories")
+    s.set_defaults(func=cmd_statements_plan, needs_config=False)
 
     s = sub.add_parser("doctor", help="check config, permissions, database, API (OK/problem only)")
     s.add_argument("--offline", action="store_true", help="skip the API call")
