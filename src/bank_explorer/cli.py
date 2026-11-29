@@ -6,35 +6,21 @@ numbers. Commands report counts, aliases, masked IBANs and errors only.
 from __future__ import annotations
 
 import argparse
-import re
 import secrets
 import sys
 import urllib.parse
-from collections import Counter
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 from . import store
 from .api import ApiError, Client
 from .config import all_accounts, load_config, load_state, save_state
+from .services import accounts as accounts_service
+from .services import status as status_service
+from .services import sync as sync_service
 
 
 def _client(cfg) -> Client:
     return Client(cfg.application_id, cfg.private_key)
-
-
-def _mask(iban: str | None) -> str:
-    return f"****{iban[-4:]}" if iban and len(iban) >= 4 else "-"
-
-
-def _slug(text: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "compte"
-
-
-def _days_left(valid_until: str) -> int:
-    end = datetime.fromisoformat(valid_until)
-    if end.tzinfo is None:
-        end = end.replace(tzinfo=timezone.utc)
-    return (end - datetime.now(timezone.utc)).days
 
 
 # --- commands ----------------------------------------------------------
@@ -76,21 +62,7 @@ def cmd_auth_finish(cfg, args) -> int:
     resp = _client(cfg).create_session(code)
 
     taken = {a["alias"] for a in all_accounts(state)}
-    accounts = []
-    for i, acc in enumerate(resp.get("accounts", []), start=1):
-        alias = f"{_slug(pending['bank'])}-{i}"
-        while alias in taken:
-            alias += "b"
-        taken.add(alias)
-        iban = (acc.get("account_id") or {}).get("iban")
-        accounts.append({
-            "uid": acc["uid"],
-            "alias": alias,
-            # "name" is often the holder's name; the product is more telling.
-            "name": acc.get("product") or acc.get("details") or acc.get("name") or "",
-            "currency": acc.get("currency", ""),
-            "iban_masked": _mask(iban),
-        })
+    accounts = accounts_service.build_accounts(pending["bank"], resp.get("accounts", []), taken)
     state["sessions"][resp["session_id"]] = {
         "bank": pending["bank"],
         "country": pending["country"],
@@ -109,7 +81,7 @@ def _print_accounts(accounts) -> None:
 
 
 def cmd_accounts(cfg, args) -> int:
-    accounts = all_accounts(load_state(cfg.state_file))
+    accounts = accounts_service.list_accounts(cfg.state_file)
     if not accounts:
         print("No account yet: run 'auth start'.")
     _print_accounts(accounts)
@@ -117,120 +89,60 @@ def cmd_accounts(cfg, args) -> int:
 
 
 def cmd_alias(cfg, args) -> int:
-    state = load_state(cfg.state_file)
-    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", args.new):
-        print("Alias: lowercase letters, digits and dashes only.", file=sys.stderr)
+    try:
+        accounts_service.rename(cfg.state_file, store.connect(cfg.db_path), args.old, args.new)
+    except accounts_service.AccountError as exc:
+        print(exc, file=sys.stderr)
         return 1
-    if any(a["alias"] == args.new for a in all_accounts(state)):
-        print(f"Alias already used: {args.new}", file=sys.stderr)
-        return 1
-    for sess in state["sessions"].values():
-        for acc in sess["accounts"]:
-            if acc["alias"] == args.old:
-                acc["alias"] = args.new
-                save_state(cfg.state_file, state)
-                store.rename_account(store.connect(cfg.db_path), args.old, args.new)
-                print(f"{args.old} -> {args.new}")
-                return 0
-    print(f"Unknown alias: {args.old}", file=sys.stderr)
-    return 1
-
-
-def cmd_sync(cfg, args) -> int:
-    state = load_state(cfg.state_file)
-    client = _client(cfg)
-    conn = store.connect(cfg.db_path)
-    errors = 0
-    accounts = all_accounts(state)
-    if args.account:
-        accounts = [a for a in accounts if a["alias"] in args.account]
-        if not accounts:
-            print("No matching account.", file=sys.stderr)
-            return 1
-    if args.diagnose:
-        return _diagnose(cfg, client, accounts, args.since)
-    for acc in accounts:
-        alias = acc["alias"]
-        if acc["valid_until"] and _days_left(acc["valid_until"]) < 0:
-            print(f"{alias}: consent expired, run 'auth start --bank \"{acc['bank']}\"'")
-            errors += 1
-            continue
-        try:
-            n_bal = store.insert_balances(conn, alias, client.balances(acc["uid"]))
-            last = store.last_booking_date(conn, alias)
-            if args.since:
-                start = args.since
-                txs = client.transactions(acc["uid"], start)
-            elif last and not args.backfill:
-                start = (date.fromisoformat(last) - timedelta(days=cfg.overlap_days)).isoformat()
-                txs = client.transactions(acc["uid"], start)
-            else:
-                start, txs = _fetch_deepest(client, acc["uid"], cfg.initial_history_days)
-            n_new = store.insert_transactions(conn, alias, txs)
-            print(f"{alias}: {n_new} new operation(s) since {start}, {n_bal} balance(s)")
-        except ApiError as exc:
-            print(f"{alias}: API error {exc.status}", file=sys.stderr)
-            errors += 1
-    _warn_expiry(cfg, state)
-    return 1 if errors else 0
-
-
-FALLBACK_DAYS = (548, 455, 395, 365, 270, 180, 89)
-
-
-def _fetch_deepest(client, uid: str, max_days: int):
-    """Ask for the longest history the bank accepts: try max_days, then
-    shorter steps on each client error (banks reject too-old date_from)."""
-    depths = [max_days] + [d for d in FALLBACK_DAYS if d < max_days]
-    for i, days in enumerate(depths):
-        start = (date.today() - timedelta(days=days)).isoformat()
-        try:
-            return start, client.transactions(uid, start)
-        except ApiError as exc:
-            if not 400 <= exc.status < 500 or i == len(depths) - 1:
-                raise
-    raise AssertionError("unreachable")
-
-
-def _diagnose(cfg, client, accounts, since) -> int:
-    """Report what the API returns, without storing or printing any content:
-    counts per status, returned date range, and how many rows would be kept."""
-    start = since or (date.today() - timedelta(days=cfg.initial_history_days)).isoformat()
-    for acc in accounts:
-        try:
-            txs = client.transactions(acc["uid"], start)
-        except ApiError as exc:
-            print(f"{acc['alias']}: API error {exc.status} for date_from={start}")
-            continue
-        statuses = Counter(t.get("status") or "none" for t in txs)
-        dates = sorted(d for d in (t.get("booking_date") or t.get("value_date") for t in txs) if d)
-        kept = sum(1 for t in txs if store.normalize_transaction(t))
-        no_ref = sum(1 for t in txs if not (t.get("entry_reference") or t.get("transaction_id")))
-        span = f"{dates[0]} .. {dates[-1]}" if dates else "no dated row"
-        print(f"{acc['alias']}: asked from {start}, got {len(txs)} row(s), {span}")
-        print(f"  statuses: {dict(statuses)}  kept: {kept}  without bank reference: {no_ref}")
+    print(f"{args.old} -> {args.new}")
     return 0
 
 
-def _warn_expiry(cfg, state) -> None:
-    for sess in state["sessions"].values():
-        if sess.get("valid_until"):
-            left = _days_left(sess["valid_until"])
-            if 0 <= left <= cfg.renew_warning_days:
-                print(f"Warning: consent for {sess['bank']} expires in {left} day(s).")
+def cmd_sync(cfg, args) -> int:
+    client = _client(cfg)
+    try:
+        if args.diagnose:
+            state = load_state(cfg.state_file)
+            accounts = sync_service.select_accounts(state, args.account)
+            return _print_diagnosis(sync_service.diagnose(cfg, client, accounts, args.since))
+        report = sync_service.sync(cfg, client, store.connect(cfg.db_path), args.account,
+                                   args.since, args.backfill)
+    except sync_service.NoMatchingAccount:
+        print("No matching account.", file=sys.stderr)
+        return 1
+    for r in report.accounts:
+        if r.error == "consent expired":
+            bank = next(a["bank"] for a in accounts_service.list_accounts(cfg.state_file)
+                        if a["alias"] == r.alias)
+            print(f"{r.alias}: consent expired, run 'auth start --bank \"{bank}\"'")
+        elif r.error:
+            print(f"{r.alias}: {r.error}", file=sys.stderr)
+        else:
+            print(f"{r.alias}: {r.new_operations} new operation(s) since {r.since}, "
+                  f"{r.balances} balance(s)")
+    for bank, left in report.expiring:
+        print(f"Warning: consent for {bank} expires in {left} day(s).")
+    return 1 if report.errors else 0
+
+
+def _print_diagnosis(results) -> int:
+    for d in results:
+        if d.error_status is not None:
+            print(f"{d.alias}: API error {d.error_status} for date_from={d.asked_from}")
+            continue
+        print(f"{d.alias}: asked from {d.asked_from}, got {d.rows} row(s), {d.span}")
+        print(f"  statuses: {d.statuses}  kept: {d.kept}  "
+              f"without bank reference: {d.without_ref}")
+    return 0
 
 
 def cmd_status(cfg, args) -> int:
     state = load_state(cfg.state_file)
     if not state["sessions"]:
         print("No session.")
-    for sess in state["sessions"].values():
-        vu = sess.get("valid_until") or "?"
-        left = _days_left(vu) if sess.get("valid_until") else None
-        flag = "EXPIRED" if left is not None and left < 0 else (
-            "renew soon" if left is not None and left <= cfg.renew_warning_days else "ok")
-        print(f"{sess['bank']:<28} {len(sess['accounts'])} account(s)  "
-              f"until {vu[:10]}  ({left} days, {flag})")
+    for c in status_service.consent_statuses(state, cfg.renew_warning_days):
+        print(f"{c.bank:<28} {c.n_accounts} account(s)  "
+              f"until {(c.valid_until or '?')[:10]}  ({c.days_left} days, {c.flag})")
     return 0
 
 

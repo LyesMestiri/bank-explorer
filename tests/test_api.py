@@ -143,6 +143,15 @@ state_file = "{self.tmp / 'state.json'}"
         self.assertIn("fictive-courant: 2 new operation(s)", out)
         self.assertNotIn("3.00", out)  # no amounts printed
 
+        # The viewer's metadata: mirrored by the sync, no IBAN, no API identifier.
+        import sqlite3
+        db = sqlite3.connect(self.tmp / "data/bank-explorer.db")
+        alias, bank, masked, until, last = db.execute(
+            "SELECT alias, bank, iban_masked, consent_until, last_sync FROM accounts").fetchone()
+        self.assertEqual((alias, bank, masked), ("fictive-courant", "Banque Fictive", "****1234"))
+        self.assertTrue(until and last)
+        self.assertNotIn("acc-1", " ".join(map(str, db.execute("SELECT * FROM accounts").fetchone())))
+
         code, out = self.run_cli("sync")
         self.assertIn("fictive-courant: 0 new operation(s) since 2026-11-10", out)
 
