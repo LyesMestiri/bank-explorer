@@ -24,9 +24,11 @@ from pathlib import Path
 from ..store import to_cents
 from .model import Statement, StatementError, StatementOperation, reconcile
 
-MONTHS = {"janvier": 1, "fevrier": 2, "mars": 3, "avril": 4, "mai": 5, "juin": 6,
-          "juillet": 7, "aout": 8, "septembre": 9, "octobre": 10, "novembre": 11,
-          "decembre": 12}
+# Statements before April 2024 encode "é" as "Ø" (font mapping defect), and any accent
+# may come out garbled or missing, so month names are matched loosely at the accented letter.
+MONTH_PATTERNS = [("janvier", 1), (r"f.?vrier", 2), ("mars", 3), ("avril", 4), ("mai", 5),
+                  ("juin", 6), ("juillet", 7), (r"ao.{0,2}t", 8), ("septembre", 9),
+                  ("octobre", 10), ("novembre", 11), (r"d.?cembre", 12)]
 DAY_MONTH = re.compile(r"^\d\d\.\d\d$")
 AMOUNT_END = re.compile(r"^\d+,\d{2}$")
 THOUSANDS = re.compile(r"^\d{1,3}$")
@@ -38,7 +40,7 @@ FOOTER_Y = 780  # page footers (references, page ids) sit below this line
 
 def _norm(text: str) -> str:
     """Upper-case, accent-free, space-free: robust to how the PDF spaces words."""
-    plain = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    plain = unicodedata.normalize("NFKD", text.replace("Ø", "E")).encode("ascii", "ignore").decode()
     return re.sub(r"\s+", "", plain).upper()
 
 
@@ -65,12 +67,24 @@ def _kind(title: str) -> str:
     raise StatementError("unknown statement type")
 
 
+def _month(token: str) -> int | None:
+    for pattern, number in MONTH_PATTERNS:
+        if re.fullmatch(pattern, token):
+            return number
+    return None
+
+
+def fix_legacy_accents(text: str) -> str:
+    """Restore the "é" the old statements print as "Ø" (upper-case in upper-case words)."""
+    return " ".join(w.replace("Ø", "É" if w == w.upper() else "é") for w in text.split(" "))
+
+
 def _period(lines) -> tuple[date, date]:
     for _, ws in lines[:6]:
         m = PERIOD.search(_norm(" ".join(w["text"] for w in ws)).lower())
-        if m and m.group(2) in MONTHS and m.group(5) in MONTHS:
+        if m and _month(m.group(2)) and _month(m.group(5)):
             d1, mo1, y1, d2, mo2, y2 = m.groups()
-            return (date(int(y1), MONTHS[mo1], int(d1)), date(int(y2), MONTHS[mo2], int(d2)))
+            return (date(int(y1), _month(mo1), int(d1)), date(int(y2), _month(mo2), int(d2)))
     raise StatementError("statement period not found")
 
 
@@ -182,10 +196,10 @@ def parse(path: Path) -> Statement:
                 booked = _iso_day(texts[0], start, end)
                 ops.append(StatementOperation(
                     date=booked, value_date=_nearest_day(texts[-1], booked),
-                    label=" ".join(texts[1:-1]), details=[],
+                    label=fix_legacy_accents(" ".join(texts[1:-1])), details=[],
                     amount_cents=-cents if _is_debit(x1, header) else cents))
             elif ops:
-                ops[-1].details.append(" ".join(w["text"] for w in ws))
+                ops[-1].details.append(fix_legacy_accents(" ".join(w["text"] for w in ws)))
 
     if opening is None or closing is None or declared is None:
         raise StatementError("opening balance, totals or closing balance not found")

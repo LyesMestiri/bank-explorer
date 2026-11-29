@@ -22,7 +22,8 @@ def fmt(cents: int) -> str:
 
 
 def build(path: Path, ops, opening: int, kind: str = "chq", period=((2025, 12, 21), (2026, 1, 21)),
-          closing: int | None = None, per_page: int = 12, totals: tuple[int, int] | None = None):
+          closing: int | None = None, per_page: int = 12, totals: tuple[int, int] | None = None,
+          legacy_accents: bool = False):
     """ops: list of (day_month "dd.mm", label, value "dd.mm", cents, [detail lines])."""
     debits = -sum(o[3] for o in ops if o[3] < 0)
     credits = sum(o[3] for o in ops if o[3] > 0)
@@ -33,6 +34,8 @@ def build(path: Path, ops, opening: int, kind: str = "chq", period=((2025, 12, 2
     c = canvas.Canvas(str(path), pagesize=(595, H))
 
     def text(x, top, s, right=False):
+        if legacy_accents:  # pre-2024 statements print "é" as "Ø"
+            s = s.replace("é", "Ø").replace("É", "Ø")
         (c.drawRightString if right else c.drawString)(x, H - top - 8, s)
 
     def balance(top, cents, y, m, d):

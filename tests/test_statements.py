@@ -68,6 +68,26 @@ class ParserTest(unittest.TestCase):
         self.assertEqual([o.date for o in st.operations], ["2025-12-31", "2026-01-02"])
         self.assertEqual(st.operations[1].value_date, "2026-01-01")
 
+    def test_legacy_accent_encoding(self):
+        # Pre-April-2024 files: "é" printed as "Ø" in headers, months and labels.
+        for period in (((2025, 11, 21), (2025, 12, 21)), ((2026, 1, 21), (2026, 2, 21)),
+                       ((2025, 7, 21), (2025, 8, 21))):  # décembre, février, août
+            st = bnp.parse(self.pdf(legacy_accents=True, period=period,
+                                    ops=[(f"{period[1][2]:02d}.{period[1][1]:02d}",
+                                          "PRÉLEVEMENT FICTIF", f"{period[1][2]:02d}.{period[1][1]:02d}",
+                                          -500, ["Détail éèé"])]))
+            self.assertEqual((st.period_start, st.period_end),
+                             (f"{period[0][0]}-{period[0][1]:02d}-21",
+                              f"{period[1][0]}-{period[1][1]:02d}-21"))
+            self.assertEqual(st.operations[0].label, "PRÉLEVEMENT FICTIF")
+            self.assertEqual(st.operations[0].details, ["Détail éèé"])
+
+    def test_month_names_tolerate_garbled_accents(self):
+        for token, number in (("fevrier", 2), ("fvrier", 2), ("decembre", 12), ("dcembre", 12),
+                              ("aout", 8), ("aot", 8), ("janvier", 1), ("septembre", 9)):
+            self.assertEqual(bnp._month(token), number, token)
+        self.assertIsNone(bnp._month("foobar"))
+
     def test_wrong_closing_balance_rejected(self):
         with self.assertRaises(ReconciliationError) as ctx:
             bnp.parse(self.pdf(closing=1))
