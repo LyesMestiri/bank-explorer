@@ -157,21 +157,22 @@ class ParserTest(unittest.TestCase):
         overlap = stmt("e.pdf", (2026, 2, 1), (2026, 3, 1), 700, [])
         self.assertTrue(check_chain([a, overlap])[0].startswith("OVERLAP"))
 
-    def test_cli_plan_reports_overlaps_without_content(self):
+    def test_cli_plan_reports_duplicates_without_content(self):
         d = self.tmp / "plan"
         d.mkdir()
         one = [("05.02", "CARTE CAFE FICTIF", "05.02", -300, [])]
+        two = [("05.03", "CARTE AUTRE FICTIF", "05.03", -50, [])]
         build(d / "a.pdf", one, 100000, period=((2026, 1, 21), (2026, 2, 21)))
-        build(d / "b.pdf", [], 100000 - 300, period=((2026, 2, 21), (2026, 3, 21)))
-        build(d / "c.pdf", [], 100000 - 300, period=((2026, 2, 25), (2026, 3, 1)))  # inside b
+        build(d / "b.pdf", two, 100000 - 300, period=((2026, 2, 21), (2026, 3, 21)))
+        build(d / "c.pdf", two, 100000 - 300, period=((2026, 2, 21), (2026, 3, 21)))  # copy of b
         out = io.StringIO()
         with redirect_stdout(out):
             code = cli.main(["statements", "plan", str(d)])
         text = out.getvalue()
         self.assertIn("3 statement(s) -> 2 kept", text)
-        self.assertIn("REDUNDANT  2026-02-25..2026-03-01", text)
+        self.assertIn("REDUNDANT  2026-02-21..2026-03-21", text)
         self.assertEqual(code, 0)
-        for leak in ("CAFE", "1000", "300"):
+        for leak in ("CAFE", "AUTRE", "1000", "300"):
             self.assertNotIn(leak, text)
 
     def test_cli_check_prints_no_content(self):

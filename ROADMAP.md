@@ -79,10 +79,15 @@ not evaluated.
 ## Step 3 — Ingest PDF statements
 
 Status: parser + reconciliation gate done for the BNP template (current account,
-LDD, livret A share it); `bank-explorer statements check <files|dirs>` prints
-OK/REJECTED per file, never a label or an amount. Next: import into the database
-(idempotent by file hash, merge with API rows), `frais/` statements (other
-layout), import UI. Parser dependency is the optional extra `pdf`.
+LDD, livret A share it; three layouts handled: current, pre-2024 "é" printed as "Ø",
+pre-2016-06). `bank-explorer statements check` and `statements plan <files|dirs>` print
+OK/REJECTED and the stitching plan with dates and counts only, never a label or an
+amount. Statements are chained by balance (opening = previous closing), not by printed
+period: around cycle changes some statements print a longer period than they cover.
+Real current-account history: 133 statements form one unbroken chain
+2015-10-24..2026-08-21 (8052 operations). Next: import into the database (idempotent by
+file hash, merge with API rows), `frais/` statements (other layout), import UI. The
+parser dependency is the optional extra `pdf`.
 
 - Parser interface: `parse(pdf) -> Statement(period, account_hint,
   opening_balance, closing_balance, operations[])`. First parser: BNP Paribas.
