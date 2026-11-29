@@ -6,9 +6,13 @@ from contextlib import redirect_stdout, redirect_stderr
 from pathlib import Path
 
 from bank_explorer import cli
-from bank_explorer.statements import bnp
 from bank_explorer.statements.model import ReconciliationError, StatementError
-from tests.synthetic_statement import build
+
+try:
+    from bank_explorer.statements import bnp
+    from tests.synthetic_statement import build
+except ModuleNotFoundError:  # minimal install: no PDF extra, no test PDF writer
+    raise unittest.SkipTest("pdf extra or reportlab not installed")
 
 OPS = [
     ("23.12", "CARTE CAFE FICTIF", "22.12", -450, []),
