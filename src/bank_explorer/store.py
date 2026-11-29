@@ -11,38 +11,68 @@ import sqlite3
 from collections import Counter
 from datetime import datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
+from importlib import resources
 from pathlib import Path
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS transactions (
-    account      TEXT    NOT NULL,
-    tx_key       TEXT    NOT NULL,
-    booking_date TEXT    NOT NULL,
-    value_date   TEXT,
-    amount_cents INTEGER NOT NULL,   -- signed: negative = debit
-    currency     TEXT    NOT NULL,
-    label        TEXT,
-    counterparty TEXT,
-    first_seen   TEXT    NOT NULL,
-    PRIMARY KEY (account, tx_key)
-);
-CREATE TABLE IF NOT EXISTS balances (
-    account        TEXT    NOT NULL,
-    balance_type   TEXT    NOT NULL,
-    reference_date TEXT    NOT NULL,
-    amount_cents   INTEGER NOT NULL,
-    currency       TEXT    NOT NULL,
-    fetched_at     TEXT    NOT NULL,
-    PRIMARY KEY (account, balance_type, reference_date)
-);
-"""
+SCHEMA_VERSION_TABLE = """
+CREATE TABLE IF NOT EXISTS schema_version (
+    version    INTEGER PRIMARY KEY,
+    applied_at TEXT NOT NULL
+)"""
+
+
+def _migrations() -> list[tuple[int, str]]:
+    found = []
+    for item in resources.files("bank_explorer.migrations").iterdir():
+        if item.name.endswith(".sql"):
+            found.append((int(item.name.split("_", 1)[0]), item.read_text(encoding="utf-8")))
+    return sorted(found)
+
+
+def current_version(conn: sqlite3.Connection) -> int:
+    conn.execute(SCHEMA_VERSION_TABLE)
+    return conn.execute("SELECT COALESCE(MAX(version), 0) FROM schema_version").fetchone()[0]
+
+
+def migrate(conn: sqlite3.Connection, db_path: Path | None = None) -> list[int]:
+    """Apply pending migrations, each in one transaction. Returns the versions applied.
+
+    Before touching a database that already holds data, a copy is kept next to
+    it (`<db>-premigrate-v<N>`, covered by the `*.db-*` ignore rule).
+    """
+    done = current_version(conn)
+    pending = [(v, sql) for v, sql in _migrations() if v > done]
+    if not pending:
+        return []
+    has_data = conn.execute(
+        "SELECT COUNT(*) FROM sqlite_master WHERE name = 'transactions'").fetchone()[0]
+    if db_path and has_data and db_path.exists():
+        backup = db_path.with_name(f"{db_path.name}-premigrate-v{done}")
+        if not backup.exists():
+            dest = sqlite3.connect(backup)
+            with dest:
+                conn.backup(dest)
+            dest.close()
+            backup.chmod(0o600)
+    applied = []
+    for version, sql in pending:
+        conn.executescript(
+            f"BEGIN;\n{sql}\n"
+            f"INSERT INTO schema_version VALUES ({version}, '{_now()}');\nCOMMIT;")
+        applied.append(version)
+    return applied
 
 
 def connect(db_path: Path) -> sqlite3.Connection:
     db_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     conn = sqlite3.connect(db_path)
-    conn.executescript(SCHEMA)
+    migrate(conn, db_path)
     return conn
+
+
+def connect_readonly(db_path: Path) -> sqlite3.Connection:
+    """For the web viewer: cannot write, does not migrate."""
+    return sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
 
 
 def _now() -> str:
@@ -139,8 +169,9 @@ def last_booking_date(conn: sqlite3.Connection, account: str) -> str | None:
 
 
 def rename_account(conn: sqlite3.Connection, old: str, new: str) -> None:
-    for table in ("transactions", "balances"):
+    for table in ("transactions", "balances", "imports"):
         conn.execute(f"UPDATE {table} SET account = ? WHERE account = ?", (new, old))
+    conn.execute("UPDATE accounts SET alias = ? WHERE alias = ?", (new, old))
     conn.commit()
 
 

@@ -21,3 +21,6 @@ bank-explorer = "bank_explorer.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"bank_explorer.migrations" = ["*.sql"]
