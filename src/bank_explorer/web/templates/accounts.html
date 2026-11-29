@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% set nav = "accounts" %}
+{% block content %}
+<h1>Comptes</h1>
+{% if not accounts %}<p class="mut">Aucun compte : lance <code>bank-explorer sync</code>.</p>{% else %}
+<table>
+  <thead><tr><th>Alias</th><th>Banque</th><th>Devise</th><th class="num">Dernier solde</th>
+    <th>Dernière synchro</th><th>Consentement</th></tr></thead>
+  <tbody>
+  {% for a in accounts %}
+    <tr>
+      <td><a href="/accounts/{{ a.alias }}">{{ a.alias }}</a><br><span class="mut">{{ a.name }} {{ a.iban_masked }}</span></td>
+      <td>{{ a.bank }}</td>
+      <td>{{ a.currency }}</td>
+      <td class="num">{{ a.balance_cents | money(a.currency) }}</td>
+      <td>{{ (a.last_sync or "jamais")[:16] | replace("T", " ") }}</td>
+      <td>
+        {% set d = days_left[a.alias] %}
+        {% if d is none %}<span class="mut">inconnu</span>
+        {% elif d < 0 %}<span class="warn">expiré</span>
+        {% elif d <= 15 %}<span class="warn">{{ d }} j : à renouveler</span>
+        {% else %}{{ d }} j{% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

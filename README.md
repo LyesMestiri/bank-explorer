@@ -62,6 +62,7 @@ uv run bank-explorer export-csv                        # one CSV per account and
 uv run bank-explorer status                            # consent expiry dates
 uv run bank-explorer doctor                            # config, permissions, schema, API: OK / problem
 uv run bank-explorer demo                              # fictitious database in ~/bank-explorer-demo
+uv run bank-explorer web --data-dir ~/bank-explorer-demo   # viewer on http://127.0.0.1:8765
 ```
 
 After the bank approval, the browser shows a connection error on

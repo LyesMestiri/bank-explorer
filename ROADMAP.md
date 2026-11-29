@@ -62,13 +62,19 @@ a year of history: every week without sync is history lost.
 
 ## Step 2 — View (v1)
 
+Status: first version done (`bank-explorer web`), checked on the demo database
+only. HTMX 2.0.11 is vendored (`web/static/`, 0BSD); HTMX 4.x exists but was
+not evaluated.
+
 - Web app bound to `127.0.0.1` only.
 - Accounts page: alias, bank, currency, last known balance, last sync.
 - Operations page per account: chronological list (date, label, amount,
   direction), paginated. An "all accounts" view.
 - Read-only. No editing yet.
-- Check whether card accounts (deferred debit) duplicate the monthly debit
-  on the current account; decide how to display them.
+- Card accounts (deferred debit): a debit equal to the sum of another account's
+  month, booked within 10 days after it, is flagged "probable duplicate" and
+  can be hidden; nothing is deleted. Heuristic, to be checked on real data by
+  the owner.
 
 ## Step 3 — Ingest PDF statements
 

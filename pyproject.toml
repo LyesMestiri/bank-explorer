@@ -10,11 +10,16 @@ readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.12"
 dependencies = [
+  "fastapi>=0.165.0",
+  "jinja2>=3.1.6",
   "pyjwt[crypto]>=2.8",
+  "uvicorn>=0.55.0",
 ]
 
 [dependency-groups]
-dev = []
+dev = [
+    "httpx2>=2.16.2",
+]
 
 [project.scripts]
 bank-explorer = "bank_explorer.cli:main"
@@ -24,3 +29,4 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "bank_explorer.migrations" = ["*.sql"]
+"bank_explorer.web" = ["templates/*.html", "static/*"]

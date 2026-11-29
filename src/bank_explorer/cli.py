@@ -163,6 +163,26 @@ def cmd_demo(cfg, args) -> int:
     return 0
 
 
+def cmd_web(cfg, args) -> int:
+    """Local viewer, always bound to 127.0.0.1 (there is no --host option)."""
+    from pathlib import Path
+
+    import uvicorn
+
+    from .web import create_app
+    if args.data_dir:
+        db_path = Path(args.data_dir).expanduser() / "bank-explorer.db"
+    else:
+        db_path = load_config(args.config).db_path
+    if not db_path.exists():
+        print("No database in that directory: run 'sync' or 'demo' first.", file=sys.stderr)
+        return 1
+    print(f"Viewer on http://127.0.0.1:{args.port}  (Ctrl+C to stop)")
+    uvicorn.run(create_app(db_path), host="127.0.0.1", port=args.port, access_log=False,
+                log_level="warning")
+    return 0
+
+
 def cmd_doctor(cfg, args) -> int:
     from .config import DEFAULT_CONFIG, _path
     config_path = _path(args.config or os.environ.get("BANK_EXPLORER_CONFIG", DEFAULT_CONFIG))
@@ -224,6 +244,12 @@ def build_parser() -> argparse.ArgumentParser:
                    help="separate directory (default ~/bank-explorer-demo)")
     s.add_argument("--seed", type=int, default=42)
     s.set_defaults(func=cmd_demo, needs_config=False)
+
+    s = sub.add_parser("web", help="local read-only viewer on 127.0.0.1")
+    s.add_argument("--data-dir", help="directory holding the database "
+                   "(default: data_dir from the config; use the demo directory to try it)")
+    s.add_argument("--port", type=int, default=8765)
+    s.set_defaults(func=cmd_web, needs_config=False)
 
     s = sub.add_parser("doctor", help="check config, permissions, database, API (OK/problem only)")
     s.add_argument("--offline", action="store_true", help="skip the API call")

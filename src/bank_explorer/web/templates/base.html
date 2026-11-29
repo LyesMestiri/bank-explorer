@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false}'>
+  <title>{% block title %}bank-explorer{% endblock %}</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/htmx.min.js" defer></script>
+</head>
+<body>
+  <nav>
+    <a href="/" {% if nav == "accounts" %}aria-current="page"{% endif %}>Comptes</a>
+    <a href="/operations" {% if nav == "all" %}aria-current="page"{% endif %}>Toutes les opérations</a>
+  </nav>
+  <main>{% block content %}{% endblock %}</main>
+</body>
+</html>

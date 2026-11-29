@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% set nav = "all" if not account else "accounts" %}
+{% block title %}{{ account or "Toutes les opérations" }} · bank-explorer{% endblock %}
+{% block content %}
+<h1>{{ account or "Toutes les opérations" }}</h1>
+{% set base = ("/accounts/" ~ account) if account else "/operations" %}
+<p>
+  {% if hide %}<a href="{{ base }}">Afficher les doublons probables</a>
+  {% else %}<a href="{{ base }}?hide=true">Masquer les doublons probables</a>{% endif %}
+  <span class="mut">: débit mensuel égal à la somme des opérations d'un autre compte.</span>
+</p>
+{% if not operations %}<p class="mut">Aucune opération.</p>{% else %}
+<table>
+  <thead><tr><th>Date</th>{% if not account %}<th>Compte</th>{% endif %}<th>Libellé</th><th>Sens</th><th class="num">Montant</th></tr></thead>
+  <tbody>
+    {% include "_rows.html" %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

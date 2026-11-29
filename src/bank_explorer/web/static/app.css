@@ -1,0 +1,12 @@
+:root { color-scheme: light dark; --bd: #8884; --mut: #888; --neg: #b3261e; --pos: #1b7a3d; }
+body { font: 15px/1.5 system-ui, sans-serif; max-width: 62rem; margin: 0 auto; padding: 1rem; }
+nav { display: flex; gap: 1rem; border-bottom: 1px solid var(--bd); padding-bottom: .5rem; }
+nav a { text-decoration: none; } nav a[aria-current] { font-weight: 700; }
+table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid var(--bd); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.neg { color: var(--neg); } .pos { color: var(--pos); } .mut { color: var(--mut); }
+.badge { font-size: .75em; border: 1px solid var(--bd); border-radius: 1em; padding: 0 .5em; }
+.warn { color: var(--neg); } .dup { opacity: .6; }
+.banner { background: #f5a62333; padding: .4rem .8rem; border-radius: .4rem; margin: .5rem 0; }
+button { font: inherit; padding: .3rem .8rem; }

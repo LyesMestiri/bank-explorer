@@ -1,0 +1,114 @@
+"""Viewer tests, on the fictitious demo database only."""
+import re
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from bank_explorer import store
+from bank_explorer.services import demo, viewer
+from bank_explorer.web import CSP, create_app, money
+
+WEB = Path(__file__).parent.parent / "src/bank_explorer/web"
+
+
+class WebTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = Path(tempfile.mkdtemp()) / "demo"
+        demo.generate(cls.dir, today=date(2026, 11, 29))
+        cls.db = cls.dir / "bank-explorer.db"
+        cls.client = TestClient(create_app(cls.db), base_url="http://127.0.0.1")
+
+    def test_pages_render(self):
+        for url in ("/", "/operations", "/accounts/demo-courant"):
+            r = self.client.get(url)
+            self.assertEqual(r.status_code, 200, url)
+        home = self.client.get("/").text
+        for alias in ("demo-courant", "demo-carte", "demo-epargne", "demo-voyage"):
+            self.assertIn(alias, home)
+        self.assertIn("****0000", home)
+
+    def test_unknown_account_and_missing_db(self):
+        self.assertEqual(self.client.get("/accounts/nope").status_code, 404)
+        empty = TestClient(create_app(self.dir / "absent.db"), base_url="http://127.0.0.1")
+        self.assertEqual(empty.get("/").status_code, 503)
+
+    def test_read_only(self):
+        for method in ("post", "put", "delete", "patch"):
+            self.assertEqual(getattr(self.client, method)("/").status_code, 405)
+        self.assertEqual(self.client.get("/docs").status_code, 404)
+
+    def test_host_header_checked(self):
+        r = self.client.get("/", headers={"Host": "evil.example"})
+        self.assertEqual(r.status_code, 400)
+
+    def test_security_headers_and_no_external_resource(self):
+        r = self.client.get("/")
+        self.assertEqual(r.headers["Content-Security-Policy"], CSP)
+        self.assertEqual(r.headers["Cache-Control"], "no-store")
+        for path in (WEB / "templates").glob("*.html"):
+            self.assertIsNone(re.search(r"(src|href)=[\"']?(https?:)?//", path.read_text()), path)
+        self.assertEqual(self.client.get("/static/htmx.min.js").status_code, 200)
+
+    def test_pagination_with_htmx_partial(self):
+        first = self.client.get("/accounts/demo-courant")
+        self.assertIn("Charger la suite", first.text)
+        rows1 = first.text.count("<tr")
+        part = self.client.get("/accounts/demo-courant?page_n=2", headers={"HX-Request": "true"})
+        self.assertNotIn("<html", part.text)  # fragment only
+        self.assertGreater(part.text.count("<tr"), 1)
+        self.assertGreater(rows1, 50)
+        # pages are disjoint and complete
+        conn = store.connect_readonly(self.db)
+        total = conn.execute("SELECT COUNT(*) FROM transactions WHERE account='demo-courant'"
+                             ).fetchone()[0]
+        got, page = 0, 1
+        while True:
+            ops, more = viewer.operations(conn, "demo-courant", page)
+            got += len(ops)
+            if not more:
+                break
+            page += 1
+        self.assertEqual(got, total)
+
+    def test_order_is_newest_first(self):
+        conn = store.connect_readonly(self.db)
+        ops, _ = viewer.operations(conn, None, 1)
+        dates = [o.date for o in ops]
+        self.assertEqual(dates, sorted(dates, reverse=True))
+
+    def test_deferred_card_debits_flagged_and_hideable(self):
+        conn = store.connect_readonly(self.db)
+        dups = viewer.probable_card_debits(conn)
+        self.assertGreater(len(dups), 10)
+        labels = {conn.execute("SELECT label FROM transactions WHERE account=? AND tx_key=?",
+                               k).fetchone()[0] for k in dups}
+        self.assertEqual(labels, {"DEBIT MENSUEL CARTE"})
+        self.assertIn("doublon probable", self.client.get("/accounts/demo-courant").text)
+        hidden = self.client.get("/accounts/demo-courant?hide=true").text
+        self.assertNotIn("DEBIT MENSUEL CARTE", hidden)
+
+    def test_labels_are_escaped(self):
+        tmp = Path(tempfile.mkdtemp())
+        conn = store.connect(tmp / "x.db")
+        conn.execute("INSERT INTO accounts (alias, bank) VALUES ('a', 'B')")
+        conn.execute("INSERT INTO transactions (account, tx_key, booking_date, amount_cents,"
+                     " currency, label, first_seen) VALUES ('a','k','2026-01-01',-100,'EUR',"
+                     "'<script>alert(1)</script>','x')")
+        conn.commit()
+        conn.close()
+        page = TestClient(create_app(tmp / "x.db"), base_url="http://127.0.0.1").get("/accounts/a")
+        self.assertNotIn("<script>alert", page.text)
+        self.assertIn("&lt;script&gt;", page.text)
+
+    def test_money_format(self):
+        self.assertEqual(money(-123456, "EUR"), "-1 234,56 EUR")
+        self.assertEqual(money(5, "EUR"), "0,05 EUR")
+        self.assertEqual(money(None), "-")
+
+
+if __name__ == "__main__":
+    unittest.main()

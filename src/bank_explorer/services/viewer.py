@@ -1,0 +1,106 @@
+"""Read-only queries for the viewer. Takes a connection, never writes."""
+from __future__ import annotations
+
+import sqlite3
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import date, timedelta
+
+DEBIT_DELAY_DAYS = 10  # a deferred card debit lands within this many days after month end
+
+
+@dataclass
+class AccountSummary:
+    alias: str
+    bank: str
+    name: str
+    currency: str
+    iban_masked: str
+    consent_until: str | None
+    last_sync: str | None
+    balance_cents: int | None
+    n_operations: int
+
+
+def accounts(conn: sqlite3.Connection) -> list[AccountSummary]:
+    rows = conn.execute(
+        """SELECT a.alias, a.bank, a.name, a.currency, a.iban_masked, a.consent_until,
+                  a.last_sync,
+                  (SELECT b.amount_cents FROM balances b WHERE b.account = a.alias
+                   ORDER BY b.reference_date DESC, (b.balance_type = 'CLBD') DESC LIMIT 1),
+                  (SELECT COUNT(*) FROM transactions t WHERE t.account = a.alias)
+           FROM accounts a ORDER BY a.bank, a.alias""").fetchall()
+    return [AccountSummary(*r) for r in rows]
+
+
+def probable_card_debits(conn: sqlite3.Connection) -> set[tuple[str, str]]:
+    """Debits that probably repeat the operations of another account.
+
+    A deferred-debit card account lists each purchase, then the current account
+    shows one debit for the month's total. A debit is flagged when its amount
+    equals the sum of at least two operations of another account (same
+    currency) over one calendar month, and it is booked within a few days after
+    that month. This is a heuristic: flagged rows are shown, never deleted.
+    """
+    sums: dict[tuple[str, int], list[tuple[str, str]]] = defaultdict(list)
+    for acc, month, cur, total, n in conn.execute(
+            """SELECT account, substr(booking_date, 1, 7), currency, SUM(amount_cents), COUNT(*)
+               FROM transactions GROUP BY 1, 2, 3"""):
+        if n >= 2 and total < 0:
+            sums[(cur, total)].append((acc, month))
+    flagged = set()
+    for acc, key, day, cur, cents in conn.execute(
+            "SELECT account, tx_key, booking_date, currency, amount_cents FROM transactions "
+            "WHERE amount_cents < 0"):
+        for other, month in sums.get((cur, cents), ()):
+            if other == acc:
+                continue
+            y, m = int(month[:4]), int(month[5:])
+            end = date(y + m // 12, m % 12 + 1, 1) - timedelta(days=1)
+            if end < date.fromisoformat(day) <= end + timedelta(days=DEBIT_DELAY_DAYS):
+                flagged.add((acc, key))
+                break
+    return flagged
+
+
+@dataclass
+class Operation:
+    account: str
+    date: str
+    label: str
+    counterparty: str
+    amount_cents: int
+    currency: str
+    probable_duplicate: bool
+
+
+def operations(conn: sqlite3.Connection, account: str | None = None, page: int = 1,
+               per_page: int = 50, hide_duplicates: bool = False
+               ) -> tuple[list[Operation], bool]:
+    """One page of operations, newest first; the bool says whether more follow."""
+    dups = probable_card_debits(conn)
+    where, args = ("WHERE account = ?", [account]) if account else ("", [])
+    cur = conn.execute(
+        f"""SELECT account, tx_key, booking_date, COALESCE(label, ''), COALESCE(counterparty, ''),
+                   amount_cents, currency FROM transactions {where}
+            ORDER BY booking_date DESC, account, tx_key""", args)
+    skip = (page - 1) * per_page
+    out: list[Operation] = []
+    seen = 0
+    has_more = False
+    for acc, key, day, label, party, cents, currency in cur:
+        is_dup = (acc, key) in dups
+        if hide_duplicates and is_dup:
+            continue
+        seen += 1
+        if seen <= skip:
+            continue
+        if len(out) == per_page:
+            has_more = True
+            break
+        out.append(Operation(acc, day, label, party, cents, currency, is_dup))
+    return out, has_more
+
+
+def account_exists(conn: sqlite3.Connection, alias: str) -> bool:
+    return conn.execute("SELECT 1 FROM accounts WHERE alias = ?", (alias,)).fetchone() is not None
