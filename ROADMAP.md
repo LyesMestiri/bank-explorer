@@ -16,6 +16,9 @@ Principles that apply to every step:
 - No secret and no real data in this repository. Development and tests run on
   fictitious data only (demo dataset, synthetic statements).
 - Account numbers are never stored in full; accounts are identified by alias.
+- The web app reads the database only (read-only connection) and never
+  `state.json`, which holds API session identifiers. The sync mirrors the
+  non-secret account metadata into the `accounts` table for it.
 
 ## Stack
 
@@ -37,14 +40,20 @@ macOS, cron/systemd elsewhere) until step 5 replaces it. Some banks keep only
 a year of history: every week without sync is history lost.
 
 - `contrib/launchd/` example plist with placeholder paths.
-- Output to a log file: counts and errors only.
+- Output to a log file: counts and errors only (the sync already prints
+  nothing else). The Mac must be awake at the scheduled time; launchd does not
+  inherit your PATH, so the plist points at the venv binary.
+- Skipped for now (decision 2026-11-29).
 
 ## Step 1 — Foundations
 
 - Move to Python 3.12 with `uv` (lock file, `uv run`).
 - Split the code into a service layer shared by the CLI and the web app
   (`services/sync.py`, `services/accounts.py`, ...).
-- Schema migrations; add `source` (`api` | `pdf`) and `import_id` to operations.
+- Schema migrations (numbered SQL files, applied in a transaction, existing
+  databases copied aside first); `source` (`api` | `pdf`) and `import_id` on
+  operations, plus `imports` (file hash, idempotent import) and `accounts`
+  (alias, bank, currency, masked tail, consent end, last sync) tables.
 - `bank-explorer demo`: generate a fictitious database in a separate data
   directory, used for development, screenshots and UI tests.
 - `bank-explorer doctor`: check config, key presence and permissions, API

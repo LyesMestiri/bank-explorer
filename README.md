@@ -7,7 +7,7 @@ Your bank credentials never reach this tool: you approve access in your
 bank's own app, and the tool can only read balances and transactions.
 No payment can be made.
 
-> Status: early. Command-line sync to SQLite + CSV export. A web interface
+> Status: early. Command-line sync to SQLite + CSV export, demo dataset, health check. A web interface
 > (Docker Compose, self-hosted) and PDF statement import are planned: see
 > [ROADMAP.md](ROADMAP.md).
 
@@ -53,13 +53,15 @@ chmod 600 ~/.config/enablebanking/config.toml
 
 ```bash
 uv run bank-explorer banks --search "revolut"          # is my bank covered?
-bank-explorer auth start --bank "Revolut"       # prints a link to open
-bank-explorer auth finish "<URL you landed on>" # stores the session
-bank-explorer accounts                          # aliases, masked IBANs
-bank-explorer alias revolut-1 revolut           # rename an account
-bank-explorer sync                              # fetch balances + transactions
-bank-explorer export-csv                        # one CSV per account and year
-bank-explorer status                            # consent expiry dates
+uv run bank-explorer auth start --bank "Revolut"       # prints a link to open
+uv run bank-explorer auth finish "<URL you landed on>" # stores the session
+uv run bank-explorer accounts                          # aliases, masked IBANs
+uv run bank-explorer alias revolut-1 revolut           # rename an account
+uv run bank-explorer sync                              # fetch balances + transactions
+uv run bank-explorer export-csv                        # one CSV per account and year
+uv run bank-explorer status                            # consent expiry dates
+uv run bank-explorer doctor                            # config, permissions, schema, API: OK / problem
+uv run bank-explorer demo                              # fictitious database in ~/bank-explorer-demo
 ```
 
 After the bank approval, the browser shows a connection error on
