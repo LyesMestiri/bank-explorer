@@ -5,11 +5,15 @@ import unittest
 from datetime import date
 from pathlib import Path
 
-from fastapi.testclient import TestClient
-
 from bank_explorer import store
 from bank_explorer.services import demo, viewer
-from bank_explorer.web import CSP, create_app, money
+
+try:
+    from fastapi.testclient import TestClient
+
+    from bank_explorer.web import CSP, create_app, money
+except ModuleNotFoundError:  # minimal install (sync only): viewer tests do not apply
+    raise unittest.SkipTest("web extra not installed")
 
 WEB = Path(__file__).parent.parent / "src/bank_explorer/web"
 

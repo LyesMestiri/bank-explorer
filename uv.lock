@@ -38,27 +38,36 @@ name = "bank-explorer"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "pyjwt", extra = ["crypto"] },
+]
+
+[package.optional-dependencies]
+web = [
     { name = "fastapi" },
     { name = "jinja2" },
-    { name = "pyjwt", extra = ["crypto"] },
     { name = "uvicorn" },
 ]
 
 [package.dev-dependencies]
 dev = [
+    { name = "bank-explorer", extra = ["web"] },
     { name = "httpx2" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "fastapi", specifier = ">=0.165.0" },
-    { name = "jinja2", specifier = ">=3.1.6" },
+    { name = "fastapi", marker = "extra == 'web'", specifier = ">=0.165.0" },
+    { name = "jinja2", marker = "extra == 'web'", specifier = ">=3.1.6" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.8" },
-    { name = "uvicorn", specifier = ">=0.55.0" },
+    { name = "uvicorn", marker = "extra == 'web'", specifier = ">=0.55.0" },
 ]
+provides-extras = ["web"]
 
 [package.metadata.requires-dev]
-dev = [{ name = "httpx2", specifier = ">=2.16.2" }]
+dev = [
+    { name = "bank-explorer", extras = ["web"], editable = "." },
+    { name = "httpx2", specifier = ">=2.16.2" },
+]
 
 [[package]]
 name = "cffi"

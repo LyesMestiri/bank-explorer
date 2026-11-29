@@ -25,7 +25,7 @@ Principles that apply to every step:
 | Concern | Choice | Why |
 |---|---|---|
 | Language | Python 3.12, managed with `uv` | existing client and tests; best PDF tooling |
-| Web | FastAPI + Jinja templates + HTMX | server-rendered, no front-end build, one language |
+| Web | FastAPI + Jinja templates + HTMX (optional extra `web`) | server-rendered, no front-end build, one language; the sync-only install stays minimal |
 | Storage | SQLite with schema migrations | enough for one household; easy to back up |
 | Scheduling | in-app scheduler (APScheduler) | the app owns its jobs, same on a laptop or a home server |
 | PDF parsing | `pdfplumber`, one parser module per bank | text-based statements, no OCR expected |

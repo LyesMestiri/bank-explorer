@@ -18,8 +18,12 @@ jobs:
         run: uv sync --locked
       - name: Tests (fictitious data only, no network)
         run: uv run python -m unittest discover -s tests -v
-      - name: Demo database builds and the viewer data is consistent
+      - name: Demo database builds
         run: uv run bank-explorer demo --data-dir "$RUNNER_TEMP/demo"
+      - name: Minimal install (sync only, no web, no dev tools) still works
+        run: |
+          uv sync --locked --no-dev
+          uv run --no-dev python -m unittest discover -s tests
 
   gitleaks:
     runs-on: ubuntu-latest

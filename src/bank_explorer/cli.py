@@ -167,9 +167,14 @@ def cmd_web(cfg, args) -> int:
     """Local viewer, always bound to 127.0.0.1 (there is no --host option)."""
     from pathlib import Path
 
-    import uvicorn
+    try:
+        import uvicorn
 
-    from .web import create_app
+        from .web import create_app
+    except ModuleNotFoundError:
+        print("The viewer needs the optional web dependencies: uv sync --extra web",
+              file=sys.stderr)
+        return 1
     if args.data_dir:
         db_path = Path(args.data_dir).expanduser() / "bank-explorer.db"
     else:

@@ -43,7 +43,9 @@ Check their current terms: conditions may change.
 ### 2. Install
 
 ```bash
-uv sync                      # Python 3.12 + locked dependencies
+uv sync --no-dev             # minimal: sync + CSV only (a Raspberry Pi, a cron job)
+# uv sync --extra web        # also the local viewer
+# uv sync                    # development: everything, including tests
 cp config.example.toml ~/.config/enablebanking/config.toml
 chmod 600 ~/.config/enablebanking/config.toml
 # edit application_id and data_dir
