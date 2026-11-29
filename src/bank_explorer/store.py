@@ -70,6 +70,18 @@ def connect(db_path: Path) -> sqlite3.Connection:
     return conn
 
 
+def latest_version() -> int:
+    return _migrations()[-1][0]
+
+
+def current_version_readonly(conn: sqlite3.Connection) -> int:
+    """Schema version without creating anything (for read-only connections)."""
+    try:
+        return conn.execute("SELECT COALESCE(MAX(version), 0) FROM schema_version").fetchone()[0]
+    except sqlite3.OperationalError:
+        return 0
+
+
 def connect_readonly(db_path: Path) -> sqlite3.Connection:
     """For the web viewer: cannot write, does not migrate."""
     return sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)

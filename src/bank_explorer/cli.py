@@ -6,6 +6,7 @@ numbers. Commands report counts, aliases, masked IBANs and errors only.
 from __future__ import annotations
 
 import argparse
+import os
 import secrets
 import sys
 import urllib.parse
@@ -16,6 +17,7 @@ from .api import ApiError, Client
 from .config import all_accounts, load_config, load_state, save_state
 from .services import accounts as accounts_service
 from .services import demo as demo_service
+from .services import doctor as doctor_service
 from .services import status as status_service
 from .services import sync as sync_service
 
@@ -161,6 +163,17 @@ def cmd_demo(cfg, args) -> int:
     return 0
 
 
+def cmd_doctor(cfg, args) -> int:
+    from .config import DEFAULT_CONFIG, _path
+    config_path = _path(args.config or os.environ.get("BANK_EXPLORER_CONFIG", DEFAULT_CONFIG))
+    checks = doctor_service.run(cfg, config_path, None if args.offline else _client(cfg))
+    for c in checks:
+        print(f"{'OK     ' if c.ok else 'PROBLEM'}  {c.name}" + ("" if c.ok else f"  -> {c.hint}"))
+    problems = sum(1 for c in checks if not c.ok)
+    print(f"{len(checks) - problems} OK, {problems} problem(s).")
+    return 1 if problems else 0
+
+
 def cmd_export_csv(cfg, args) -> int:
     paths = store.export_csv(store.connect(cfg.db_path), cfg.data_dir / "csv")
     print(f"{len(paths)} CSV file(s) written under {cfg.data_dir / 'csv'}")
@@ -211,6 +224,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="separate directory (default ~/bank-explorer-demo)")
     s.add_argument("--seed", type=int, default=42)
     s.set_defaults(func=cmd_demo, needs_config=False)
+
+    s = sub.add_parser("doctor", help="check config, permissions, database, API (OK/problem only)")
+    s.add_argument("--offline", action="store_true", help="skip the API call")
+    s.set_defaults(func=cmd_doctor)
 
     sub.add_parser("status", help="consent expiry dates").set_defaults(func=cmd_status)
     sub.add_parser("export-csv", help="write one CSV per account and year").set_defaults(
