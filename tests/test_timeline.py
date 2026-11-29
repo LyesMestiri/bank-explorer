@@ -59,6 +59,9 @@ class TimelineTest(unittest.TestCase):
         reason = stitch([a, bad]).unresolved[0][1]
         self.assertIn("1 new of 1 operations", reason)
         self.assertIn("no statement ends where it starts", reason)
+        self.assertIn("operations dated 2026-03-01..2026-03-01", reason)
+        self.assertIn("0 match on date and amount only", reason)
+        self.assertNotRegex(reason, r"12345|900|-100")  # no amount
 
     def test_missing_statement_is_reported_as_gap(self):
         a = stmt("2018-01-24", "2018-02-24", 500, [op("2018-02-01", -5)])

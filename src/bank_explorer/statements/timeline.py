@@ -95,9 +95,17 @@ def stitch(statements: list[Statement]) -> Plan:
                         "its opening matches the closing of the statement ending where it starts"
                         if any(s.closing_cents == pick.opening_cents for s in ending_here) else
                         "its opening differs from the closing of the statement ending where it starts")
-                plan.unresolved.append((pick, f"overlap does not reconcile with the balance "
-                                              f"reached ({len(candidates[0])} new of "
-                                              f"{len(pick.operations)} operations; {link})"))
+                dates = sorted(o.date for o in pick.operations)
+                known_in_overlap = sum(n for k, n in known.items() if k[0] >= pick.period_start)
+                by_amount = Counter((k[0], k[1]) for k in known.elements())
+                loose = sum(1 for o in pick.operations if by_amount[(o.date, o.amount_cents)] > 0)
+                plan.unresolved.append((pick, (
+                    f"overlap does not reconcile with the balance reached "
+                    f"({len(candidates[0])} new of {len(pick.operations)} operations; {link}; "
+                    f"operations dated {dates[0] if dates else '-'}..{dates[-1] if dates else '-'}, "
+                    f"{sum(1 for d in dates if d <= covered)} dated up to {covered}; "
+                    f"{known_in_overlap} already-imported operations dated from {pick.period_start}; "
+                    f"{loose} match on date and amount only)")))
                 continue
             plan.pieces.append(Piece(pick, chosen, "tail"))
             known.update(map(_key, chosen))
