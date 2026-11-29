@@ -87,8 +87,10 @@ period: around cycle changes some statements print a longer period than they cov
 Real current-account history: 133 statements form one unbroken chain
 2015-10-24..2026-08-21 (8052 operations). Import done (`statements import <dir> --account <alias> [--bank --name] [--dry-run]`:
 idempotent by file hash, details scrubbed of IBANs/long references, rows merged with the API
-where both exist, API wins, also applied at every sync). Next: `frais/` statements (other
-layout), import UI. The
+where both exist, API wins, also applied at every sync). Import UI done: `bank-explorer web --statements-dir <dir>` adds an Imports page
+(folders under that directory only, preview without writing, then confirm; CSRF token and
+Origin check; it is the only write path of the viewer and is off by default). `frais/`
+statements are annual fee summaries (no operations): no parser planned. The
 parser dependency is the optional extra `pdf`.
 
 - Parser interface: `parse(pdf) -> Statement(period, account_hint,

@@ -69,6 +69,7 @@ uv run bank-explorer statements plan <folder>            # how statements chain 
 uv run bank-explorer statements import <folder> --account <alias> [--bank B --name N] [--dry-run]
 uv run bank-explorer demo                              # fictitious database in ~/bank-explorer-demo
 uv run bank-explorer web --data-dir ~/bank-explorer-demo   # viewer on http://127.0.0.1:8765
+#   add --statements-dir <folder of PDFs> to enable the Imports page (preview, then confirm)
 ```
 
 After the bank approval, the browser shows a connection error on

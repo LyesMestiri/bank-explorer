@@ -183,7 +183,11 @@ def cmd_web(cfg, args) -> int:
         print("No database in that directory: run 'sync' or 'demo' first.", file=sys.stderr)
         return 1
     print(f"Viewer on http://127.0.0.1:{args.port}  (Ctrl+C to stop)")
-    uvicorn.run(create_app(db_path), host="127.0.0.1", port=args.port, access_log=False,
+    statements_dir = Path(args.statements_dir).expanduser() if args.statements_dir else None
+    if statements_dir and not statements_dir.is_dir():
+        print("--statements-dir is not a directory.", file=sys.stderr)
+        return 1
+    uvicorn.run(create_app(db_path, statements_dir), host="127.0.0.1", port=args.port, access_log=False,
                 log_level="warning")
     return 0
 
@@ -376,6 +380,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--data-dir", help="directory holding the database "
                    "(default: data_dir from the config; use the demo directory to try it)")
     s.add_argument("--port", type=int, default=8765)
+    s.add_argument("--statements-dir", help="enables the import page: only folders under this "
+                   "directory can be imported (default: import disabled, viewer stays read-only)")
     s.set_defaults(func=cmd_web, needs_config=False)
 
     st = sub.add_parser("statements", help="PDF bank statements (needs the 'pdf' extra)")

@@ -12,6 +12,7 @@
   <nav>
     <a href="/" {% if nav == "accounts" %}aria-current="page"{% endif %}>Comptes</a>
     <a href="/operations" {% if nav == "all" %}aria-current="page"{% endif %}>Toutes les opérations</a>
+    <a href="/imports" {% if nav == "imports" %}aria-current="page"{% endif %}>Imports</a>
   </nav>
   <main>{% block content %}{% endblock %}</main>
 </body>

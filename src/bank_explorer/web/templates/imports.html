@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% set nav = "imports" %}
+{% block title %}Imports · bank-explorer{% endblock %}
+{% block content %}
+<h1>Importer des relevés PDF</h1>
+{% if not enabled %}
+<p class="banner">Import désactivé. Lance le viewer avec
+  <code>bank-explorer web --statements-dir &lt;dossier des relevés&gt;</code> pour l'activer.</p>
+{% elif not folders %}
+<p class="mut">Aucun dossier contenant des PDF dans le répertoire des relevés.</p>
+{% else %}
+<form hx-post="/imports/preview" hx-target="#result" hx-swap="innerHTML">
+  <input type="hidden" name="token" value="{{ token }}">
+  <p><label>Dossier
+    <select name="folder" required>
+      {% for f in folders %}<option value="{{ f }}">{{ f }}</option>{% endfor %}
+    </select></label></p>
+  <p><label>Compte (alias)
+    <input name="account" list="accounts" required pattern="[a-z0-9][a-z0-9\-]*"></label>
+    <datalist id="accounts">{% for a in accounts %}<option value="{{ a }}">{% endfor %}</datalist></p>
+  <p class="mut">Si le compte n'existe pas encore :
+    <label>banque <input name="bank"></label> <label>nom <input name="name"></label></p>
+  <p><button type="submit">Aperçu (rien n'est écrit)</button></p>
+</form>
+<div id="result" aria-live="polite"></div>
+{% endif %}
+
+<h2>Historique des imports</h2>
+{% if not history %}<p class="mut">Aucun import.</p>{% else %}
+<table>
+  <thead><tr><th>Compte</th><th>Période du relevé</th><th class="num">Opérations</th><th>Importé le</th></tr></thead>
+  <tbody>
+  {% for account, start, end, n, at in history %}
+    <tr><td>{{ account }}</td><td>{{ start }} → {{ end }}</td><td class="num">{{ n }}</td>
+        <td>{{ at[:16] | replace("T", " ") }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

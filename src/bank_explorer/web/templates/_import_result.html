@@ -1,0 +1,22 @@
+<div class="banner">
+  {% if dry_run %}<strong>Aperçu, rien n'est écrit.</strong>{% else %}<strong>Import terminé.</strong>{% endif %}
+</div>
+<ul>
+  <li>{{ r.files }} fichier(s) : {{ r.rejected }} rejeté(s), {{ r.same_file }} copie(s) identique(s) ignorée(s).</li>
+  <li>Relevés : {{ r.statements_imported }} {{ "à importer" if dry_run else "importé(s)" }},
+      {{ r.already_imported }} déjà importé(s), {{ r.redundant }} redondant(s).</li>
+  <li>Opérations : {{ r.operations_read }} lue(s), {{ r.merge.exact + r.merge.near }} fusionnée(s) avec l'API
+      ({{ r.merge.exact }} même jour, {{ r.merge.near }} jour proche), {{ r.operations_kept }} gardée(s).</li>
+  {% if r.merge.unmatched_in_api_range %}
+  <li class="warn">{{ r.merge.unmatched_in_api_range }} opération(s) de relevé sans équivalent API dans la période de l'API.</li>
+  {% endif %}
+  {% for a, b in r.gaps %}<li class="warn">Trou : aucun relevé entre {{ a }} et {{ b }}.</li>{% endfor %}
+  {% for a, b, why in r.unresolved %}<li class="warn">Non résolu {{ a }} → {{ b }} : {{ why }}.</li>{% endfor %}
+</ul>
+{% if dry_run and r.statements_imported %}
+<form hx-post="/imports/run" hx-target="#result" hx-swap="innerHTML">
+  <input type="hidden" name="token" value="{{ token }}">
+  {% for k, v in form.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+  <button type="submit">Confirmer l'import</button>
+</form>
+{% endif %}
