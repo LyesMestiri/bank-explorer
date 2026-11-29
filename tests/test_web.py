@@ -108,6 +108,19 @@ class WebTest(unittest.TestCase):
         self.assertNotIn("<script>alert", page.text)
         self.assertIn("&lt;script&gt;", page.text)
 
+    def test_pdf_rows_are_marked(self):
+        tmp = Path(tempfile.mkdtemp())
+        conn = store.connect(tmp / "x.db")
+        conn.execute("INSERT INTO accounts (alias, bank) VALUES ('a', 'B')")
+        for key, src in (("k1", "pdf"), ("k2", "api")):
+            conn.execute("INSERT INTO transactions (account, tx_key, booking_date, amount_cents, currency,"
+                         " label, first_seen, source) VALUES ('a', ?, '2026-01-01', -100, 'EUR', ?, 'x', ?)",
+                         (key, f"OP {src}", src))
+        conn.commit()
+        conn.close()
+        page = TestClient(create_app(tmp / "x.db"), base_url="http://127.0.0.1").get("/accounts/a").text
+        self.assertEqual(page.count("relevé</span>"), 1)
+
     def test_money_format(self):
         self.assertEqual(money(-123456, "EUR"), "-1 234,56 EUR")
         self.assertEqual(money(5, "EUR"), "0,05 EUR")

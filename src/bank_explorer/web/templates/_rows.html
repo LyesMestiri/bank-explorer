@@ -2,7 +2,7 @@
 <tr {% if o.probable_duplicate %}class="dup"{% endif %}>
   <td>{{ o.date }}</td>
   {% if not account %}<td><a href="/accounts/{{ o.account }}">{{ o.account }}</a></td>{% endif %}
-  <td>{{ o.label or o.counterparty }}{% if o.probable_duplicate %} <span class="badge">doublon probable</span>{% endif %}</td>
+  <td>{{ o.label or o.counterparty }}{% if o.source == "pdf" %} <span class="badge">relevé</span>{% endif %}{% if o.probable_duplicate %} <span class="badge">doublon probable</span>{% endif %}</td>
   <td>{{ "débit" if o.amount_cents < 0 else "crédit" }}</td>
   <td class="num {{ 'neg' if o.amount_cents < 0 else 'pos' }}">{{ o.amount_cents | money(o.currency) }}</td>
 </tr>

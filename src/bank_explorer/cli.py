@@ -275,6 +275,41 @@ def cmd_statements_plan(cfg, args) -> int:
     return 1 if problems else 0
 
 
+def cmd_statements_import(cfg, args) -> int:
+    """Import PDF statements into the database (idempotent). Prints counts and dates only."""
+    from pathlib import Path
+    try:
+        from .services import statement_import as si
+    except ModuleNotFoundError:
+        print("PDF support needs the optional dependency: uv sync --extra pdf", file=sys.stderr)
+        return 1
+    db_path = (Path(args.data_dir).expanduser() / "bank-explorer.db" if args.data_dir
+               else load_config(args.config).db_path)
+    loaded, report = si.load([Path(p).expanduser() for p in args.paths])
+    conn = store.connect(db_path)
+    try:
+        si.run(conn, args.account, loaded, report, args.bank, args.name, args.dry_run)
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    finally:
+        conn.close()
+    m = report.merge
+    print(f"{'DRY RUN, nothing written. ' if args.dry_run else ''}"
+          f"{report.files} file(s): {report.rejected} rejected, {report.same_file} identical copy(ies) skipped.")
+    print(f"Statements: {report.statements_imported} imported, {report.already_imported} already imported, "
+          f"{report.redundant} redundant.")
+    print(f"Operations: {report.operations_read} read, {m.exact + m.near} merged with the API "
+          f"({m.exact} same day, {m.near} close day), {report.operations_kept} kept.")
+    if m.unmatched_in_api_range:
+        print(f"Note: {m.unmatched_in_api_range} statement operation(s) inside the API period have no API twin.")
+    for a, b in report.gaps:
+        print(f"GAP        no statement between {a} and {b}")
+    for a, b, why in report.unresolved:
+        print(f"UNRESOLVED {a}..{b}: {why}")
+    return 1 if report.rejected or report.unresolved else 0
+
+
 def cmd_doctor(cfg, args) -> int:
     from .config import DEFAULT_CONFIG, _path
     config_path = _path(args.config or os.environ.get("BANK_EXPLORER_CONFIG", DEFAULT_CONFIG))
@@ -351,6 +386,15 @@ def build_parser() -> argparse.ArgumentParser:
     s = stsub.add_parser("plan", help="show how overlapping statements are stitched (dates only)")
     s.add_argument("paths", nargs="+", help="PDF files or directories")
     s.set_defaults(func=cmd_statements_plan, needs_config=False)
+
+    s = stsub.add_parser("import", help="import PDF statements into the database (idempotent)")
+    s.add_argument("paths", nargs="+", help="PDF files or directories (give the whole folder each time)")
+    s.add_argument("--account", required=True, help="account alias in the database")
+    s.add_argument("--bank", help="bank name, to create the account if it does not exist")
+    s.add_argument("--name", help="account name, when creating it")
+    s.add_argument("--data-dir", help="directory holding the database (default: from the config)")
+    s.add_argument("--dry-run", action="store_true", help="compute and report, write nothing")
+    s.set_defaults(func=cmd_statements_import, needs_config=False)
 
     s = sub.add_parser("doctor", help="check config, permissions, database, API (OK/problem only)")
     s.add_argument("--offline", action="store_true", help="skip the API call")

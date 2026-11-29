@@ -85,8 +85,10 @@ OK/REJECTED and the stitching plan with dates and counts only, never a label or 
 amount. Statements are chained by balance (opening = previous closing), not by printed
 period: around cycle changes some statements print a longer period than they cover.
 Real current-account history: 133 statements form one unbroken chain
-2015-10-24..2026-08-21 (8052 operations). Next: import into the database (idempotent by
-file hash, merge with API rows), `frais/` statements (other layout), import UI. The
+2015-10-24..2026-08-21 (8052 operations). Import done (`statements import <dir> --account <alias> [--bank --name] [--dry-run]`:
+idempotent by file hash, details scrubbed of IBANs/long references, rows merged with the API
+where both exist, API wins, also applied at every sync). Next: `frais/` statements (other
+layout), import UI. The
 parser dependency is the optional extra `pdf`.
 
 - Parser interface: `parse(pdf) -> Statement(period, account_hint,

@@ -72,6 +72,7 @@ class Operation:
     amount_cents: int
     currency: str
     probable_duplicate: bool
+    source: str = "api"
 
 
 def operations(conn: sqlite3.Connection, account: str | None = None, page: int = 1,
@@ -82,13 +83,13 @@ def operations(conn: sqlite3.Connection, account: str | None = None, page: int =
     where, args = ("WHERE account = ?", [account]) if account else ("", [])
     cur = conn.execute(
         f"""SELECT account, tx_key, booking_date, COALESCE(label, ''), COALESCE(counterparty, ''),
-                   amount_cents, currency FROM transactions {where}
+                   amount_cents, currency, source FROM transactions {where}
             ORDER BY booking_date DESC, account, tx_key""", args)
     skip = (page - 1) * per_page
     out: list[Operation] = []
     seen = 0
     has_more = False
-    for acc, key, day, label, party, cents, currency in cur:
+    for acc, key, day, label, party, cents, currency, source in cur:
         is_dup = (acc, key) in dups
         if hide_duplicates and is_dup:
             continue
@@ -98,7 +99,7 @@ def operations(conn: sqlite3.Connection, account: str | None = None, page: int =
         if len(out) == per_page:
             has_more = True
             break
-        out.append(Operation(acc, day, label, party, cents, currency, is_dup))
+        out.append(Operation(acc, day, label, party, cents, currency, is_dup, source))
     return out, has_more
 
 

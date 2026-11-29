@@ -13,6 +13,7 @@ from .. import store
 from ..api import ApiError
 from ..config import Config, all_accounts, load_state
 from . import accounts as accounts_service
+from .merge import merge_sources
 from .status import days_left
 
 FALLBACK_DAYS = (548, 455, 395, 365, 270, 180, 89)
@@ -99,6 +100,7 @@ def sync(cfg: Config, client, conn: sqlite3.Connection, aliases: list[str] | Non
             else:
                 result.since, txs = fetch_deepest(client, acc["uid"], cfg.initial_history_days)
             result.new_operations = store.insert_transactions(conn, alias, txs)
+            merge_sources(conn, alias)  # PDF rows that the API now covers are dropped: the API wins
             conn.execute("UPDATE accounts SET last_sync = ? WHERE alias = ?",
                          (datetime.now(timezone.utc).isoformat(timespec="seconds"), alias))
             conn.commit()

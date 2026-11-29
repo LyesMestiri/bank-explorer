@@ -65,6 +65,8 @@ uv run bank-explorer export-csv                        # one CSV per account and
 uv run bank-explorer status                            # consent expiry dates
 uv run bank-explorer doctor                            # config, permissions, schema, API: OK / problem
 uv run bank-explorer statements check <pdf-or-folder>   # parse + reconcile PDF statements: OK / REJECTED
+uv run bank-explorer statements plan <folder>            # how statements chain (dates and counts only)
+uv run bank-explorer statements import <folder> --account <alias> [--bank B --name N] [--dry-run]
 uv run bank-explorer demo                              # fictitious database in ~/bank-explorer-demo
 uv run bank-explorer web --data-dir ~/bank-explorer-demo   # viewer on http://127.0.0.1:8765
 ```
