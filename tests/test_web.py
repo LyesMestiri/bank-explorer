@@ -95,6 +95,30 @@ class WebTest(unittest.TestCase):
         hidden = self.client.get("/accounts/demo-courant?hide=true").text
         self.assertNotIn("DEBIT MENSUEL CARTE", hidden)
 
+    def test_card_account_echo_of_a_monthly_debit_is_flagged(self):
+        # Real-world shape: a card account shows one fixed monthly line that the current
+        # account also shows, same day and amount. Only the card-side echo is flagged;
+        # a coincidence between two non-card accounts of the same bank is not.
+        tmp = Path(tempfile.mkdtemp())
+        conn = store.connect(tmp / "e.db")
+        for alias, name in (("main", "Compte courant"), ("card", "Carte Visa Premium"),
+                            ("saving", "Livret")):
+            conn.execute("INSERT INTO accounts (alias, bank, name) VALUES (?, 'B', ?)", (alias, name))
+        rows = [("main", "m1", "2026-01-12", -990), ("card", "c1", "2026-01-12", -990),
+                ("main", "m2", "2026-02-12", -990), ("card", "c2", "2026-02-12", -990),
+                ("main", "m3", "2026-03-05", 500), ("saving", "s1", "2026-03-05", 500),   # coincidence
+                ("card", "c3", "2026-03-20", -1234)]                                      # no twin
+        for acc, key, day, cents in rows:
+            conn.execute("INSERT INTO transactions (account, tx_key, booking_date, amount_cents, currency,"
+                         " label, first_seen) VALUES (?, ?, ?, ?, 'EUR', 'X', 'x')", (acc, key, day, cents))
+        conn.commit()
+        self.assertEqual(viewer.probable_card_debits(conn), {("card", "c1"), ("card", "c2")})
+        # two card rows, one twin: one-to-one
+        conn.execute("INSERT INTO transactions (account, tx_key, booking_date, amount_cents, currency,"
+                     " label, first_seen) VALUES ('card', 'c1b', '2026-01-12', -990, 'EUR', 'X', 'x')")
+        conn.commit()
+        self.assertEqual(len([k for k in viewer.probable_card_debits(conn) if k[1].startswith("c1")]), 1)
+
     def test_labels_are_escaped(self):
         tmp = Path(tempfile.mkdtemp())
         conn = store.connect(tmp / "x.db")

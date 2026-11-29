@@ -66,6 +66,7 @@ def migrate(conn: sqlite3.Connection, db_path: Path | None = None) -> list[int]:
 def connect(db_path: Path) -> sqlite3.Connection:
     db_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     conn = sqlite3.connect(db_path)
+    db_path.chmod(0o600)  # the database holds real operations: owner only
     migrate(conn, db_path)
     return conn
 

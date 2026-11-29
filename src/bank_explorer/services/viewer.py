@@ -1,11 +1,13 @@
 """Read-only queries for the viewer. Takes a connection, never writes."""
 from __future__ import annotations
 
+import re
 import sqlite3
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+CARD_ACCOUNT = re.compile(r"(?i)carte|visa|card")  # product name of a card account
 DEBIT_DELAY_DAYS = 10  # a deferred card debit lands within this many days after month end
 
 
@@ -34,8 +36,14 @@ def accounts(conn: sqlite3.Connection) -> list[AccountSummary]:
 
 
 def probable_card_debits(conn: sqlite3.Connection) -> set[tuple[str, str]]:
-    """Debits that probably repeat the operations of another account.
+    """Rows that probably repeat an operation of another account (two rules, see below).
 
+    Rule 2: a card account (its product name says so) lists a row for which another
+    account of the same bank has a twin (same day, amount and currency): the card row
+    is an echo of that debit and is flagged; the debit on the other account stays.
+    Matching is one-to-one.
+
+    Rule 1:
     A deferred-debit card account lists each purchase, then the current account
     shows one debit for the month's total. A debit is flagged when its amount
     equals the sum of at least two operations of another account (same
@@ -48,7 +56,7 @@ def probable_card_debits(conn: sqlite3.Connection) -> set[tuple[str, str]]:
                FROM transactions GROUP BY 1, 2, 3"""):
         if n >= 2 and total < 0:
             sums[(cur, total)].append((acc, month))
-    flagged = set()
+    flagged = _card_echoes(conn)
     for acc, key, day, cur, cents in conn.execute(
             "SELECT account, tx_key, booking_date, currency, amount_cents FROM transactions "
             "WHERE amount_cents < 0"):
@@ -60,6 +68,32 @@ def probable_card_debits(conn: sqlite3.Connection) -> set[tuple[str, str]]:
             if end < date.fromisoformat(day) <= end + timedelta(days=DEBIT_DELAY_DAYS):
                 flagged.add((acc, key))
                 break
+    return flagged
+
+
+def _card_echoes(conn: sqlite3.Connection) -> set[tuple[str, str]]:
+    bank = {}
+    cards = set()
+    for alias, b, name in conn.execute("SELECT alias, bank, name FROM accounts"):
+        bank[alias] = b
+        if CARD_ACCOUNT.search(name or ""):
+            cards.add(alias)
+    if not cards:
+        return set()
+    twins: Counter = Counter()
+    card_rows = []
+    for acc, key, day, cents, cur in conn.execute(
+            "SELECT account, tx_key, booking_date, amount_cents, currency FROM transactions "
+            "ORDER BY booking_date, tx_key"):
+        if acc in cards:
+            card_rows.append((acc, key, (bank.get(acc), day, cents, cur)))
+        elif acc in bank:
+            twins[(bank[acc], day, cents, cur)] += 1
+    flagged = set()
+    for acc, key, k in card_rows:
+        if twins[k] > 0:
+            twins[k] -= 1
+            flagged.add((acc, key))
     return flagged
 
 

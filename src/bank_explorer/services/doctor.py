@@ -50,6 +50,7 @@ def run(cfg: Config, config_path: Path, client=None) -> list[Check]:
                         "move data_dir out of the repository"))
 
     if cfg.db_path.exists():
+        checks += _private(cfg.db_path, "database file", "run: chmod 600 on the database file")
         try:
             conn = store.connect_readonly(cfg.db_path)
             version = store.current_version_readonly(conn)
