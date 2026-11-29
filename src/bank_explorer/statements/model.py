@@ -21,7 +21,7 @@ class StatementOperation:
     value_date: str | None    # ISO
     label: str                # first line
     details: list[str]        # indented lines below the operation
-    amount_cents: int         # signed: negative = debit
+    amount_cents: int | None  # signed: negative = debit (None only while parsing)
 
 
 @dataclass

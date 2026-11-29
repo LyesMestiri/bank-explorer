@@ -82,6 +82,26 @@ class ParserTest(unittest.TestCase):
             self.assertEqual(st.operations[0].label, "PRÉLEVEMENT FICTIF")
             self.assertEqual(st.operations[0].details, ["Détail éèé"])
 
+    def test_pre_2016_06_layout(self):
+        ops = [("27.05", "CARTE CAFE FICTIF", "26.05", -450, []),
+               ("02.06", "VIR SALAIRE EMPLOYEUR FICTIF", "02.06", 1234500, ["REF 0000TEST"]),
+               ("05.06", "PRLV LOYER", "05.06", -72000, ["ECHEANCE", "MANDAT 000"])]
+        st = bnp.parse(self.pdf(ops=ops, opening=-5000, legacy_layout=True, legacy_accents=True,
+                                period=((2016, 5, 24), (2016, 6, 24))))
+        self.assertEqual([(o.date, o.amount_cents) for o in st.operations],
+                         [("2016-05-27", -450), ("2016-06-02", 1234500), ("2016-06-05", -72000)])
+        self.assertEqual(st.opening_cents, -5000)  # DEBITEUR
+        self.assertEqual(st.closing_cents, -5000 - 450 + 1234500 - 72000)
+        self.assertEqual(st.operations[0].value_date, "2016-05-26")
+        # the amount-looking detail stays a detail; the real amount is the one in the column
+        self.assertEqual(st.operations[2].details, ["ECHEANCE", "MANDAT 000", "REF 000 99,99 EUR"])
+
+    def test_pre_2016_06_multi_page_and_year_boundary(self):
+        many = [(f"{d:02d}.01", f"CARTE {d}", f"{d:02d}.01", -100 * d, []) for d in range(1, 15)]
+        st = bnp.parse(self.pdf(ops=many, per_page=5, legacy_layout=True,
+                                period=((2015, 12, 24), (2016, 1, 24))))
+        self.assertEqual(len(st.operations), 14)
+
     def test_month_names_tolerate_garbled_accents(self):
         for token, number in (("fevrier", 2), ("fvrier", 2), ("decembre", 12), ("dcembre", 12),
                               ("aout", 8), ("aot", 8), ("janvier", 1), ("septembre", 9)):

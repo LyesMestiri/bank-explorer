@@ -30,9 +30,11 @@ MONTH_PATTERNS = [("janvier", 1), (r"f.?vrier", 2), ("mars", 3), ("avril", 4), (
                   ("juin", 6), ("juillet", 7), (r"ao.{0,2}t", 8), ("septembre", 9),
                   ("octobre", 10), ("novembre", 11), (r"d.?cembre", 12)]
 DAY_MONTH = re.compile(r"^\d\d\.\d\d$")
-AMOUNT_END = re.compile(r"^\d+,\d{2}$")
+AMOUNT_END = re.compile(r"^\d+(?:\.\d{3})*,\d{2}$")  # "1234,56" or "1.234,56" (pre-2016-06 layout)
 THOUSANDS = re.compile(r"^\d{1,3}$")
 GROUP_GAP = 6  # max points between a thousands group and the rest of the amount
+COLUMN_TOL = 8  # an amount belongs to an operation only if its right edge is under Débit/Crédit
+DATE_X_MAX = 50  # an operation starts with a date in the left margin; details start further right
 BALANCE = re.compile(r"^SOLDE(CREDITEUR|DEBITEUR)AU(\d\d)\.(\d\d)\.(\d{4})")
 PERIOD = re.compile(r"du(\d{1,2})([a-z]+?)(\d{4})au(\d{1,2})([a-z]+?)(\d{4})")
 FOOTER_Y = 780  # page footers (references, page ids) sit below this line
@@ -129,7 +131,7 @@ def _trailing_amounts(ws: list[dict]) -> tuple[list[tuple[int, float]], list[dic
                and ws[j]["x0"] - ws[j - 1]["x1"] <= GROUP_GAP):
             parts.insert(0, ws[j - 1]["text"])
             j -= 1
-        amounts.insert(0, (to_cents("".join(parts).replace(",", ".")), ws[i - 1]["x1"]))
+        amounts.insert(0, (to_cents("".join(parts).replace(".", "").replace(",", ".")), ws[i - 1]["x1"]))
         i = j
     return amounts, ws[:i]
 
@@ -180,7 +182,7 @@ def parse(path: Path) -> Statement:
                 elif declared is not None and closing is None:
                     closing, in_table = cents, False
                 continue
-            if joined.startswith("TOTALDESOPERATIONS") and opening is not None:
+            if joined.startswith("TOTAL") and in_table and amounts and not DAY_MONTH.match(ws[0]["text"]):
                 sums = [0, 0]  # debit, credit
                 for cents, x1 in amounts:
                     sums[0 if _is_debit(x1, header) else 1] += cents
@@ -189,20 +191,35 @@ def parse(path: Path) -> Statement:
                 continue
             if not in_table:
                 continue
-            texts = [w["text"] for w in rest]
-            if (len(amounts) == 1 and len(texts) >= 3 and DAY_MONTH.match(texts[0])
-                    and DAY_MONTH.match(texts[-1])):
-                cents, x1 = amounts[0]
-                booked = _iso_day(texts[0], start, end)
+            first = ws[0]
+            if DAY_MONTH.match(first["text"]) and first["x0"] < DATE_X_MAX:
+                texts = [w["text"] for w in rest]
+                tail = 1 if len(texts) > 1 and DAY_MONTH.match(texts[-1]) else 0  # value date
+                booked = _iso_day(first["text"], start, end)
                 ops.append(StatementOperation(
-                    date=booked, value_date=_nearest_day(texts[-1], booked),
-                    label=fix_legacy_accents(" ".join(texts[1:-1])), details=[],
-                    amount_cents=-cents if _is_debit(x1, header) else cents))
-            elif ops:
-                ops[-1].details.append(fix_legacy_accents(" ".join(w["text"] for w in ws)))
+                    date=booked, value_date=_nearest_day(texts[-1], booked) if tail else None,
+                    label=fix_legacy_accents(" ".join(texts[1:len(texts) - tail])),
+                    details=[], amount_cents=None))
+                line_text = None
+            else:
+                line_text = " ".join(w["text"] for w in ws)
+            # The amount sits under Débit or Crédit, on the operation's first line or a later one.
+            in_columns = [(c, x1) for c, x1 in amounts
+                          if min(abs(x1 - header[0]), abs(x1 - header[1])) <= COLUMN_TOL]
+            if in_columns and ops and ops[-1].amount_cents is None:
+                if len(in_columns) > 1:
+                    raise StatementError("ambiguous amount on an operation line")
+                cents, x1 = in_columns[0]
+                ops[-1].amount_cents = -cents if _is_debit(x1, header) else cents
+                if line_text is not None:  # amount on a continuation line: keep the rest as detail
+                    line_text = " ".join(w["text"] for w in rest) or None
+            if line_text and ops:
+                ops[-1].details.append(fix_legacy_accents(line_text))
 
     if opening is None or closing is None or declared is None:
         raise StatementError("opening balance, totals or closing balance not found")
+    if any(o.amount_cents is None for o in ops):
+        raise StatementError("operation without an amount")
     st = Statement(kind, start.isoformat(), end.isoformat(), opening, closing,
                    declared[0], declared[1], ops)
     reconcile(st)

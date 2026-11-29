@@ -16,20 +16,26 @@ MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "ao�
           "septembre", "octobre", "novembre", "décembre"]
 
 
-def fmt(cents: int) -> str:
-    units = f"{abs(cents) // 100:,}".replace(",", " ")  # thousands with a space, as printed
+def fmt(cents: int, thousands: str = " ") -> str:
+    units = f"{abs(cents) // 100:,}".replace(",", thousands)  # thousands: space (current) or dot (legacy)
     return f"{units},{abs(cents) % 100:02d}"
 
 
 def build(path: Path, ops, opening: int, kind: str = "chq", period=((2025, 12, 21), (2026, 1, 21)),
           closing: int | None = None, per_page: int = 12, totals: tuple[int, int] | None = None,
-          legacy_accents: bool = False):
+          legacy_accents: bool = False, legacy_layout: bool = False):
     """ops: list of (day_month "dd.mm", label, value "dd.mm", cents, [detail lines])."""
     debits = -sum(o[3] for o in ops if o[3] < 0)
     credits = sum(o[3] for o in ops if o[3] > 0)
     if closing is None:
         closing = opening + credits - debits
     tdeb, tcred = totals or (debits, credits)
+    # Layout before 2016-06: date in the left margin, amount on a continuation line,
+    # other column positions, dot as thousands separator, "TOTAL DES MOUVEMENTS".
+    dx, cx = (489, 561) if legacy_layout else (DEBIT_X, CREDIT_X)
+    date_x, label_x, value_x = (20, 56, 389) if legacy_layout else (28, 68, 370)
+    sep = "." if legacy_layout else " "
+    amount = lambda cents: fmt(cents, sep)
     (y1, m1, d1), (y2, m2, d2) = period
     c = canvas.Canvas(str(path), pagesize=(595, H))
 
@@ -40,8 +46,8 @@ def build(path: Path, ops, opening: int, kind: str = "chq", period=((2025, 12, 2
 
     def balance(top, cents, y, m, d):
         word = "CREDITEUR" if cents >= 0 else "DEBITEUR"
-        text(68, top, f"SOLDE {word} AU {d:02d}.{m:02d}.{y}")
-        text(CREDIT_X if cents >= 0 else DEBIT_X, top, fmt(cents), right=True)
+        text(label_x, top, f"SOLDE {word} AU {d:02d}.{m:02d}.{y}")
+        text(cx if cents >= 0 else dx, top, amount(cents), right=True)
 
     pages = [ops[i:i + per_page] for i in range(0, len(ops), per_page)] or [[]]
     for n, chunk in enumerate(pages, 1):
@@ -54,28 +60,34 @@ def build(path: Path, ops, opening: int, kind: str = "chq", period=((2025, 12, 2
         else:
             text(345, 69, "M EXEMPLE FICTIF")
         top = 431 if n == 1 else 113
-        text(28, top, "Date  Nature des opérations  Valeur")
-        text(DEBIT_X, top, "Débit", right=True)
-        text(CREDIT_X, top, "Crédit", right=True)
+        text(date_x, top, "Date  Nature des opérations")
+        text(value_x, top, "Valeur")
+        text(dx + 1, top, "Débit", right=True)
+        text(cx + 1, top, "Crédit", right=True)
         top += 20
         if n == 1:
             balance(top, opening, y1, m1, d1)
             top += 18
         for dm, label, value, cents, details in chunk:
-            text(28, top, dm)
-            text(68, top, label)
-            text(370, top, value)
-            text(DEBIT_X if cents < 0 else CREDIT_X, top, fmt(cents), right=True)
+            text(date_x, top, dm)
+            text(label_x, top, label)
+            text(value_x, top, value)
+            if not legacy_layout:
+                text(DEBIT_X if cents < 0 else CREDIT_X, top, amount(cents), right=True)
             top += 11
             for line in details:
-                text(68, top, line)
+                text(label_x, top, line)
+                top += 11
+            if legacy_layout:  # the amount closes the operation, on its own line
+                text(label_x, top, "REF 000 99,99 EUR")  # an amount-looking detail, not in a column
+                text(dx if cents < 0 else cx, top, amount(cents), right=True)
                 top += 11
             top += 4
         if n == len(pages):
             top += 10
-            text(68, top, "TOTAL DES OPERATIONS")
-            text(DEBIT_X, top, fmt(tdeb), right=True)
-            text(CREDIT_X + 1, top, fmt(tcred), right=True)
+            text(label_x, top, "TOTAL DES MOUVEMENTS" if legacy_layout else "TOTAL DES OPERATIONS")
+            text(dx, top, amount(tdeb), right=True)
+            text(cx + 1, top, amount(tcred), right=True)
             top += 16
             balance(top, closing, y2, m2, d2)
             text(28, top + 15, "* Commissions sur services et opérations bancaires. Total : +0,00")
