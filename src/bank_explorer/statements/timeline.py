@@ -2,13 +2,17 @@
 
 When the bank changed its statement cycle, some periods overlap or leave a gap.
 Rule: keep the statement that reaches furthest from the date already covered; from
-an overlapping one take only the operations dated after that date, and accept it
-only if (balance reached + those operations) equals its printed closing balance.
-Anything that does not add up is set aside and reported, never imported.
+an overlapping one take only the operations not already imported (same date, amount
+and label), falling back to "dated after the covered date" when matching does not
+reconcile. It is accepted only if (balance reached + those operations) equals its
+printed closing balance. Anything that does not add up is set aside and reported,
+never imported. (The printed date is the operation date, while the next statement
+orders by booking date, so a date cut alone can misplace operations at the border.)
 Reports contain dates only, never amounts.
 """
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 
 from .model import Statement, StatementOperation
@@ -29,7 +33,25 @@ class Plan:
     gaps: list[tuple[str, str]] = field(default_factory=list)  # (covered until, next starts)
 
 
+def _key(o: StatementOperation) -> tuple:
+    return (o.date, o.amount_cents, o.label)
+
+
+def _new_operations(pick: Statement, known: Counter, covered: str) -> list[list[StatementOperation]]:
+    """Candidate sets of new operations for an overlapping statement, best first."""
+    left = Counter(known)
+    unmatched = []
+    for o in pick.operations:
+        if left[_key(o)] > 0:
+            left[_key(o)] -= 1
+        else:
+            unmatched.append(o)
+    by_date = [o for o in pick.operations if o.date > covered]
+    return [unmatched, by_date]
+
+
 def stitch(statements: list[Statement]) -> Plan:
+    known: Counter = Counter()  # operations already imported
     remaining = sorted(statements, key=lambda s: (s.period_start, s.period_end))
     plan = Plan()
     covered: str | None = None   # last date covered
@@ -53,18 +75,31 @@ def stitch(statements: list[Statement]) -> Plan:
 
         if covered is None:
             plan.pieces.append(Piece(pick, pick.operations, "start"))
+            known.update(map(_key, pick.operations))
         elif gap:
             plan.pieces.append(Piece(pick, pick.operations, "after-gap"))
+            known.update(map(_key, pick.operations))
         elif pick.period_start == covered:
             if pick.opening_cents != balance:
                 plan.unresolved.append((pick, "opening balance differs from the balance reached"))
                 continue
             plan.pieces.append(Piece(pick, pick.operations, "full"))
+            known.update(map(_key, pick.operations))
         else:
-            tail = [o for o in pick.operations if o.date > covered]
-            if balance + sum(o.amount_cents for o in tail) != pick.closing_cents:
-                plan.unresolved.append((pick, "overlap does not reconcile with the balance reached"))
+            candidates = _new_operations(pick, known, covered)
+            chosen = next((c for c in candidates
+                           if balance + sum(o.amount_cents for o in c) == pick.closing_cents), None)
+            if chosen is None:
+                ending_here = [s for s in statements if s.period_end == pick.period_start]
+                link = ("no statement ends where it starts" if not ending_here else
+                        "its opening matches the closing of the statement ending where it starts"
+                        if any(s.closing_cents == pick.opening_cents for s in ending_here) else
+                        "its opening differs from the closing of the statement ending where it starts")
+                plan.unresolved.append((pick, f"overlap does not reconcile with the balance "
+                                              f"reached ({len(candidates[0])} new of "
+                                              f"{len(pick.operations)} operations; {link})"))
                 continue
-            plan.pieces.append(Piece(pick, tail, "tail"))
+            plan.pieces.append(Piece(pick, chosen, "tail"))
+            known.update(map(_key, chosen))
         covered, balance = pick.period_end, pick.closing_cents
     return plan

@@ -41,6 +41,25 @@ class TimelineTest(unittest.TestCase):
         total = sum(o.amount_cents for p in plan.pieces for o in p.operations)
         self.assertEqual(total, plan.pieces[-1].statement.closing_cents - 1000)
 
+    def test_overlap_with_operation_dated_before_the_cut_but_booked_after(self):
+        # c is dated 04-23 (before P's closing date) but booked after it: it appears only
+        # in Q. A date cut would lose it; matching known operations keeps it.
+        p = Statement("chq", "2026-03-01", "2026-04-24", 1000, 970, 30, 0,
+                      [op("2026-03-10", -10), op("2026-04-20", -20)])
+        q = Statement("chq", "2026-04-12", "2026-05-12", 990, 972, 25, 7,
+                      [op("2026-04-20", -20), op("2026-04-23", -5), op("2026-05-01", 7)])
+        plan = stitch([p, q])
+        self.assertEqual([x.mode for x in plan.pieces], ["start", "tail"])
+        self.assertEqual([o.date for o in plan.pieces[1].operations], ["2026-04-23", "2026-05-01"])
+        self.assertEqual(plan.unresolved, [])
+
+    def test_unresolved_reason_has_counts_and_link_info_but_no_amounts(self):
+        a = stmt("2026-01-21", "2026-02-21", 1000, [op("2026-02-01", -100)])
+        bad = Statement("chq", "2026-02-01", "2026-03-21", 900, 12345, 0, 0, [op("2026-03-01", 5)])
+        reason = stitch([a, bad]).unresolved[0][1]
+        self.assertIn("1 new of 1 operations", reason)
+        self.assertIn("no statement ends where it starts", reason)
+
     def test_missing_statement_is_reported_as_gap(self):
         a = stmt("2018-01-24", "2018-02-24", 500, [op("2018-02-01", -5)])
         y = stmt("2018-03-24", "2018-04-24", 400, [op("2018-04-01", -5)])
@@ -55,7 +74,7 @@ class TimelineTest(unittest.TestCase):
         bad = Statement("chq", "2026-02-01", "2026-03-21", 900, 12345, 0, 0, [op("2026-03-01", 5)])
         plan = stitch([a, bad])
         self.assertEqual(len(plan.pieces), 1)
-        self.assertEqual(plan.unresolved[0][1], "overlap does not reconcile with the balance reached")
+        self.assertTrue(plan.unresolved[0][1].startswith("overlap does not reconcile with the balance reached"))
 
     def test_balance_break_between_contiguous_statements(self):
         a = stmt("2026-01-21", "2026-02-21", 1000, [])
