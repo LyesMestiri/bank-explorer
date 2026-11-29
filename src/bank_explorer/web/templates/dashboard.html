@@ -47,6 +47,7 @@
         <span class="small {{ 'warn' if old else 'mut' }}">
           {% if not a.balance_date %}aucun solde
           {% elif old %}⚠ ancien · au {{ a.balance_date[8:10] }}/{{ a.balance_date[5:7] }}/{{ a.balance_date[:4] }}
+          {% elif a.last_sync and a.balance_date < a.last_sync[:10] %}solde donné par la banque au {{ a.balance_date[8:10] }}/{{ a.balance_date[5:7] }}/{{ a.balance_date[:4] }} · synchronisé le {{ a.last_sync[8:10] }}/{{ a.last_sync[5:7] }}
           {% elif a.last_sync %}synchronisé le {{ a.last_sync[8:10] }}/{{ a.last_sync[5:7] }}
           {% else %}au {{ a.balance_date[8:10] }}/{{ a.balance_date[5:7] }}/{{ a.balance_date[:4] }}{% endif %}
         </span>

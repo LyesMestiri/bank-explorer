@@ -206,7 +206,8 @@ class WebTest(unittest.TestCase):
         conn.commit()
         page = TestClient(create_app(tmp / "y.db"), base_url="http://127.0.0.1").get("/").text
         self.assertEqual(page.count("⚠ ancien"), 1)
-        self.assertIn("synchronisé le", page)
+        # the bank's own (older) balance date stays visible next to the sync date
+        self.assertIn("solde donné par la banque au 05/01/2026 · synchronisé le", page)
 
     def test_logo_is_served_locally_and_sandboxed(self):
         tmp = Path(tempfile.mkdtemp())
