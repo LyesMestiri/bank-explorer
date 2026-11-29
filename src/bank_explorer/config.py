@@ -10,10 +10,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-try:
-    import tomllib  # Python 3.11+
-except ModuleNotFoundError:  # pragma: no cover
-    import tomli as tomllib
+import tomllib
 
 DEFAULT_CONFIG = "~/.config/enablebanking/config.toml"
 

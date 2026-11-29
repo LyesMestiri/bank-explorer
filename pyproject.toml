@@ -8,11 +8,13 @@ version = "0.1.0"
 description = "Self-hosted, read-only view of your own bank accounts through the Enable Banking API (PSD2)."
 readme = "README.md"
 license = { text = "MIT" }
-requires-python = ">=3.9"
+requires-python = ">=3.12"
 dependencies = [
   "pyjwt[crypto]>=2.8",
-  "tomli>=2.0; python_version < '3.11'",
 ]
+
+[dependency-groups]
+dev = []
 
 [project.scripts]
 bank-explorer = "bank_explorer.cli:main"

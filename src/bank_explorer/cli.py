@@ -31,9 +31,7 @@ def _slug(text: str) -> str:
 
 
 def _days_left(valid_until: str) -> int:
-    # Drop fractional seconds: Python < 3.11 only parses 3 or 6 digits.
-    text = re.sub(r"\.\d+", "", valid_until.replace("Z", "+00:00"))
-    end = datetime.fromisoformat(text)
+    end = datetime.fromisoformat(valid_until)
     if end.tzinfo is None:
         end = end.replace(tzinfo=timezone.utc)
     return (end - datetime.now(timezone.utc)).days

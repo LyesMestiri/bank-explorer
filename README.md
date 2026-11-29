@@ -43,8 +43,7 @@ Check their current terms: conditions may change.
 ### 2. Install
 
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -e .
+uv sync                      # Python 3.12 + locked dependencies
 cp config.example.toml ~/.config/enablebanking/config.toml
 chmod 600 ~/.config/enablebanking/config.toml
 # edit application_id and data_dir
@@ -53,7 +52,7 @@ chmod 600 ~/.config/enablebanking/config.toml
 ### 3. Use
 
 ```bash
-bank-explorer banks --search "revolut"          # is my bank covered?
+uv run bank-explorer banks --search "revolut"          # is my bank covered?
 bank-explorer auth start --bank "Revolut"       # prints a link to open
 bank-explorer auth finish "<URL you landed on>" # stores the session
 bank-explorer accounts                          # aliases, masked IBANs
