@@ -15,6 +15,7 @@ from . import store
 from .api import ApiError, Client
 from .config import all_accounts, load_config, load_state, save_state
 from .services import accounts as accounts_service
+from .services import demo as demo_service
 from .services import status as status_service
 from .services import sync as sync_service
 
@@ -146,6 +147,20 @@ def cmd_status(cfg, args) -> int:
     return 0
 
 
+def cmd_demo(cfg, args) -> int:
+    """Fictitious database in a separate directory. Reads no config, no key, no real data."""
+    from pathlib import Path
+    target = Path(args.data_dir).expanduser()
+    try:
+        counts = demo_service.generate(target, seed=args.seed)
+    except demo_service.NotADemoDirectory as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print(f"Demo database written in {target}: {len(counts)} account(s), "
+          f"{sum(counts.values())} fictitious operation(s).")
+    return 0
+
+
 def cmd_export_csv(cfg, args) -> int:
     paths = store.export_csv(store.connect(cfg.db_path), cfg.data_dir / "csv")
     print(f"{len(paths)} CSV file(s) written under {cfg.data_dir / 'csv'}")
@@ -191,6 +206,12 @@ def build_parser() -> argparse.ArgumentParser:
                    help="count what the API returns, store and print nothing else")
     s.set_defaults(func=cmd_sync)
 
+    s = sub.add_parser("demo", help="generate a fictitious database for development")
+    s.add_argument("--data-dir", default="~/bank-explorer-demo",
+                   help="separate directory (default ~/bank-explorer-demo)")
+    s.add_argument("--seed", type=int, default=42)
+    s.set_defaults(func=cmd_demo, needs_config=False)
+
     sub.add_parser("status", help="consent expiry dates").set_defaults(func=cmd_status)
     sub.add_parser("export-csv", help="write one CSV per account and year").set_defaults(
         func=cmd_export_csv)
@@ -199,7 +220,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    cfg = load_config(args.config)
+    cfg = load_config(args.config) if getattr(args, "needs_config", True) else None
     try:
         return args.func(cfg, args)
     except ApiError as exc:
