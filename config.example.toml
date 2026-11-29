@@ -1,0 +1,28 @@
+# Copy to ~/.config/enablebanking/config.toml (chmod 600) and fill in.
+# The real config lives OUTSIDE the repository; never commit it.
+# Override the location with the BANK_EXPLORER_CONFIG environment variable.
+
+[enablebanking]
+# Application ID shown in the Enable Banking control panel (a UUID).
+application_id = "00000000-0000-0000-0000-000000000000"
+# Private key generated with openssl; read at runtime, never copied.
+private_key = "~/.config/enablebanking/private.key"
+# Must match one of the redirect URLs registered for the application.
+redirect_url = "https://localhost:8443/callback"
+# Default country for bank lookup and authorisation.
+country = "FR"
+
+[storage]
+# Where the SQLite database and CSV exports are written.
+data_dir = "~/bank-explorer-data"
+# Sessions and account mapping (contains API session IDs: keep it private).
+state_file = "~/.config/enablebanking/state.json"
+
+[sync]
+# History requested on the first sync of an account. Many banks only
+# serve 90 days; the tool falls back automatically if the bank refuses.
+initial_history_days = 730
+# Re-fetch this many days before the last known operation, to catch late entries.
+overlap_days = 10
+# Warn when a consent expires within this many days.
+renew_warning_days = 15

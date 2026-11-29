@@ -1,0 +1,89 @@
+# bank-explorer
+
+Self-hosted, **read-only** view of your own bank accounts, through the
+[Enable Banking](https://enablebanking.com) API (EU PSD2 open banking).
+
+Your bank credentials never reach this tool: you approve access in your
+bank's own app, and the tool can only read balances and transactions.
+No payment can be made.
+
+> Status: early. Command-line sync to SQLite + CSV export. A web interface
+> (Docker Compose, self-hosted) is planned.
+
+## How it works
+
+1. Every API call is signed with a short-lived JWT (RS256) made from your
+   application's private key.
+2. `POST /auth` returns a link; you approve access in your bank's app and are
+   redirected to your registered URL with a `code`.
+3. `POST /sessions` with that code returns your accounts.
+4. Balances and transactions can then be fetched without interaction until
+   the consent expires (180 days at most).
+
+## Setup
+
+### 1. Enable Banking application (once)
+
+Each user registers **their own** application; keys are never shared.
+
+```bash
+mkdir -p ~/.config/enablebanking && chmod 700 ~/.config/enablebanking
+openssl genrsa -out ~/.config/enablebanking/private.key 4096
+chmod 600 ~/.config/enablebanking/private.key
+openssl req -new -x509 -days 3650 -key ~/.config/enablebanking/private.key \
+  -out ~/.config/enablebanking/public.crt -subj "/CN=bank-explorer"
+```
+
+On enablebanking.com, add a **Production** application, import `public.crt`,
+register a redirect URL (e.g. `https://localhost:8443/callback`, no server
+needed), then link your own accounts to activate it in restricted mode.
+Check their current terms: conditions may change.
+
+### 2. Install
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -e .
+cp config.example.toml ~/.config/enablebanking/config.toml
+chmod 600 ~/.config/enablebanking/config.toml
+# edit application_id and data_dir
+```
+
+### 3. Use
+
+```bash
+bank-explorer banks --search "revolut"          # is my bank covered?
+bank-explorer auth start --bank "Revolut"       # prints a link to open
+bank-explorer auth finish "<URL you landed on>" # stores the session
+bank-explorer accounts                          # aliases, masked IBANs
+bank-explorer alias revolut-1 revolut           # rename an account
+bank-explorer sync                              # fetch balances + transactions
+bank-explorer export-csv                        # one CSV per account and year
+bank-explorer status                            # consent expiry dates
+```
+
+After the bank approval, the browser shows a connection error on
+`localhost`: that is expected. Copy the full address from the address bar.
+
+Run `sync` daily (cron, launchd, systemd timer): history depth depends on the
+bank (sometimes only 90 days), so syncing early and often keeps it complete.
+
+## Where things live
+
+| What | Where | In git? |
+|---|---|---|
+| Code | this repository | yes |
+| Private key, certificate, config, sessions | `~/.config/enablebanking/` | **never** |
+| Database and CSV exports | `data_dir` from the config | **never** |
+
+The `.gitignore` excludes keys, configs and data files, and a
+[gitleaks](https://github.com/gitleaks/gitleaks) pre-commit hook blocks
+secrets: `pip install pre-commit && pre-commit install`.
+
+## Privacy and terms
+
+See [PRIVACY.md](PRIVACY.md) and [TERMS.md](TERMS.md).
+
+## License
+
+MIT.

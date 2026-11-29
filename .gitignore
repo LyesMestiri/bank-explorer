@@ -1,0 +1,34 @@
+# --- Secrets: never commit ---
+*.key
+*.pem
+*.crt
+*.p12
+.env
+.env.*
+state.json
+config.toml
+config.local.*
+!config.example.toml
+
+# --- Banking data: never commit ---
+*.csv
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+data/
+Banque/
+
+# --- Python ---
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+
+# --- OS / editors ---
+.DS_Store
+.vscode/
+.idea/
