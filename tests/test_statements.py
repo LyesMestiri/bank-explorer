@@ -1,0 +1,115 @@
+"""Statement parser tests, on synthetic PDFs only."""
+import io
+import tempfile
+import unittest
+from contextlib import redirect_stdout, redirect_stderr
+from pathlib import Path
+
+from bank_explorer import cli
+from bank_explorer.statements import bnp
+from bank_explorer.statements.model import ReconciliationError, StatementError
+from tests.synthetic_statement import build
+
+OPS = [
+    ("23.12", "CARTE CAFE FICTIF", "22.12", -450, []),
+    ("02.01", "VIR SALAIRE EMPLOYEUR FICTIF", "02.01", 200000, ["REF 0000TEST"]),
+    ("05.01", "PRLV LOYER AGENCE EXEMPLE", "05.01", -72000, ["ECHEANCE JANVIER", "MANDAT 000"]),
+    ("15.01", "VIR RECU AMI FICTIF", "14.01", 12050, []),
+]
+
+
+class ParserTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+
+    def pdf(self, **kw):
+        return build(self.tmp / "s.pdf", kw.pop("ops", OPS), kw.pop("opening", 150000), **kw)
+
+    def test_round_trip(self):
+        st = bnp.parse(self.pdf())
+        self.assertEqual((st.kind, st.period_start, st.period_end),
+                         ("chq", "2025-12-21", "2026-01-21"))
+        self.assertEqual(st.opening_cents, 150000)
+        self.assertEqual(st.closing_cents, 150000 - 450 + 200000 - 72000 + 12050)
+        self.assertEqual([(o.date, o.amount_cents) for o in st.operations],
+                         [("2025-12-23", -450), ("2026-01-02", 200000),
+                          ("2026-01-05", -72000), ("2026-01-15", 12050)])
+        self.assertEqual(st.operations[0].value_date, "2025-12-22")  # year inferred
+        self.assertEqual(st.operations[2].label, "PRLV LOYER AGENCE EXEMPLE")
+        self.assertEqual(st.operations[2].details, ["ECHEANCE JANVIER", "MANDAT 000"])
+
+    def test_multi_page(self):
+        many = [(f"{d:02d}.01", f"CARTE SHOP {d}", f"{d:02d}.01", -100 * d, []) for d in range(1, 21)]
+        st = bnp.parse(self.pdf(ops=many, per_page=7))
+        self.assertEqual(len(st.operations), 20)
+        self.assertEqual(sum(o.amount_cents for o in st.operations), -100 * sum(range(1, 21)))
+
+    def test_overdrawn_opening_and_closing(self):
+        st = bnp.parse(self.pdf(opening=-5000))
+        self.assertEqual(st.opening_cents, -5000)
+        self.assertEqual(st.closing_cents, -5000 - 450 + 200000 - 72000 + 12050)
+        neg = bnp.parse(self.pdf(opening=-5000, ops=[("10.01", "CARTE X", "10.01", -300, [])]))
+        self.assertEqual(neg.closing_cents, -5300)  # closing printed as DEBITEUR
+
+    def test_other_kinds_and_long_period(self):
+        for kind in ("ldd", "lva"):
+            st = bnp.parse(self.pdf(kind=kind, period=((2025, 7, 21), (2026, 1, 21)),
+                                    ops=[("21.07", "INTERETS", "21.07", 1500, []),
+                                         ("03.01", "VIR", "03.01", 20000, [])]))
+            self.assertEqual(st.kind, kind)
+
+    def test_year_boundary_dates(self):
+        st = bnp.parse(self.pdf(ops=[("31.12", "CARTE A", "31.12", -100, []),
+                                     ("02.01", "CARTE B", "01.01", -200, [])]))
+        self.assertEqual([o.date for o in st.operations], ["2025-12-31", "2026-01-02"])
+        self.assertEqual(st.operations[1].value_date, "2026-01-01")
+
+    def test_wrong_closing_balance_rejected(self):
+        with self.assertRaises(ReconciliationError) as ctx:
+            bnp.parse(self.pdf(closing=1))
+        self.assertNotRegex(str(ctx.exception), r"\d")  # no amount in the message
+
+    def test_wrong_printed_totals_rejected(self):
+        with self.assertRaises(ReconciliationError):
+            bnp.parse(self.pdf(totals=(1, 200000 + 12050)))
+
+    def test_misread_amount_would_be_caught(self):
+        # A statement whose printed lines disagree with its totals: one amount altered.
+        bad = [OPS[0][:3] + (-451, [])] + OPS[1:]
+        path = build(self.tmp / "bad.pdf", bad, 150000,
+                     totals=(450 + 72000, 200000 + 12050))
+        with self.assertRaises(ReconciliationError):
+            bnp.parse(path)
+
+    def test_not_a_statement(self):
+        junk = self.tmp / "junk.pdf"
+        junk.write_bytes(b"not a pdf")
+        with self.assertRaises(StatementError):
+            bnp.parse(junk)
+        from reportlab.pdfgen import canvas
+        other = self.tmp / "other.pdf"
+        c = canvas.Canvas(str(other))
+        c.drawString(100, 700, "FACTURE")
+        c.save()
+        with self.assertRaises(StatementError):
+            bnp.parse(other)
+
+    def test_cli_check_prints_no_content(self):
+        d = self.tmp / "stmts"
+        d.mkdir()
+        build(d / "RLV_CHQ_00000000000000000000000_20260121.pdf", OPS, 150000)
+        build(d / "RLV_CHQ_00000000000000000000000_20260221.pdf", OPS, 150000, closing=7)
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = cli.main(["statements", "check", str(d)])
+        text = out.getvalue()
+        self.assertEqual(code, 1)  # one file rejected
+        self.assertIn("OK", text)
+        self.assertIn("REJECTED", text)
+        self.assertIn("2 file(s): 1 OK, 1 rejected", text)
+        for leak in ("CAFE", "SALAIRE", "2000,00", "00000000000000000000000"):
+            self.assertNotIn(leak, text + err.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

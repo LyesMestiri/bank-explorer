@@ -78,6 +78,12 @@ not evaluated.
 
 ## Step 3 — Ingest PDF statements
 
+Status: parser + reconciliation gate done for the BNP template (current account,
+LDD, livret A share it); `bank-explorer statements check <files|dirs>` prints
+OK/REJECTED per file, never a label or an amount. Next: import into the database
+(idempotent by file hash, merge with API rows), `frais/` statements (other
+layout), import UI. Parser dependency is the optional extra `pdf`.
+
 - Parser interface: `parse(pdf) -> Statement(period, account_hint,
   opening_balance, closing_balance, operations[])`. First parser: BNP Paribas.
 - **Reconciliation gate**: opening balance + sum of operations must equal the

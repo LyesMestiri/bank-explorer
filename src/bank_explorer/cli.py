@@ -188,6 +188,37 @@ def cmd_web(cfg, args) -> int:
     return 0
 
 
+def cmd_statements_check(cfg, args) -> int:
+    """Parse PDF statements and report OK / REJECTED per file. Prints period and counts
+    only: no label, no amount, and file names with long digit runs (account numbers) masked."""
+    import re
+    from pathlib import Path
+    try:
+        from .statements import bnp
+    except ModuleNotFoundError:
+        print("PDF support needs the optional dependency: uv sync --extra pdf", file=sys.stderr)
+        return 1
+    from .statements.model import StatementError
+
+    files: list[Path] = []
+    for raw in args.paths:
+        p = Path(raw).expanduser()
+        files += sorted(p.rglob("*.pdf")) if p.is_dir() else [p]
+    ok = 0
+    for f in files:
+        name = re.sub(r"\d{10,}", "<N>", f.name)
+        try:
+            st = bnp.parse(f)
+        except StatementError as exc:
+            print(f"REJECTED  {name}  ({exc})")
+            continue
+        ok += 1
+        print(f"OK        {name}  {st.kind}  {st.period_start}..{st.period_end}  "
+              f"{len(st.operations)} operation(s)")
+    print(f"{len(files)} file(s): {ok} OK, {len(files) - ok} rejected.")
+    return 0 if ok == len(files) else 1
+
+
 def cmd_doctor(cfg, args) -> int:
     from .config import DEFAULT_CONFIG, _path
     config_path = _path(args.config or os.environ.get("BANK_EXPLORER_CONFIG", DEFAULT_CONFIG))
@@ -255,6 +286,12 @@ def build_parser() -> argparse.ArgumentParser:
                    "(default: data_dir from the config; use the demo directory to try it)")
     s.add_argument("--port", type=int, default=8765)
     s.set_defaults(func=cmd_web, needs_config=False)
+
+    st = sub.add_parser("statements", help="PDF bank statements (needs the 'pdf' extra)")
+    stsub = st.add_subparsers(dest="statements_command", required=True)
+    s = stsub.add_parser("check", help="parse and reconcile PDFs; prints OK / REJECTED only")
+    s.add_argument("paths", nargs="+", help="PDF files or directories")
+    s.set_defaults(func=cmd_statements_check, needs_config=False)
 
     s = sub.add_parser("doctor", help="check config, permissions, database, API (OK/problem only)")
     s.add_argument("--offline", action="store_true", help="skip the API call")

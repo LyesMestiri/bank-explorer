@@ -16,7 +16,8 @@ dependencies = [
 [dependency-groups]
 dev = [
     "httpx2>=2.16.2",
-    "bank-explorer[web]",
+    "bank-explorer[web,pdf]",
+    "reportlab>=5.1.2",
 ]
 
 [tool.uv.sources]
@@ -30,6 +31,9 @@ web = [
     "fastapi>=0.165.0",
     "jinja2>=3.1.6",
     "uvicorn>=0.55.0",
+]
+pdf = [
+    "pdfplumber>=0.11.11",
 ]
 
 [tool.setuptools.packages.find]
