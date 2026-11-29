@@ -5,8 +5,10 @@ import json
 import os
 import tempfile
 import unittest
+import urllib.error
 import urllib.parse
 from contextlib import redirect_stdout
+from datetime import date, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -144,6 +146,15 @@ state_file = "{self.tmp / 'state.json'}"
         code, out = self.run_cli("sync")
         self.assertIn("fictive-courant: 0 new operation(s) since 2026-11-10", out)
 
+        code, out = self.run_cli("sync", "--diagnose", "--account", "fictive-courant")
+        self.assertEqual(code, 0)
+        self.assertIn("got 2 row(s), 2026-11-20 .. 2026-11-20", out)
+        self.assertIn("'BOOK': 2", out)
+        self.assertNotIn("TEST", out)  # no label printed
+
+        code, _ = self.run_cli("sync", "--account", "unknown")
+        self.assertEqual(code, 1)
+
         code, out = self.run_cli("status")
         self.assertIn("Banque Fictive", out)
 
@@ -152,6 +163,26 @@ state_file = "{self.tmp / 'state.json'}"
 
         auth_headers = {h.get("Authorization", "")[:7] for _, _, _, h in self.fake.requests}
         self.assertEqual(auth_headers, {"Bearer "})
+
+        # Bank that refuses more than 400 days: backfill settles on 395.
+        limit = (date.today() - timedelta(days=400)).isoformat()
+        real = self.fake.__call__
+
+        def limited(req, timeout=None):
+            q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(req.full_url).query))
+            if q.get("date_from", "9999") < limit:
+                raise urllib.error.HTTPError(req.full_url, 422, "too old", {},
+                                             io.BytesIO(b'{"error":"WRONG_TRANSACTIONS_PERIOD"}'))
+            return real(req, timeout)
+
+        patcher = mock.patch.object(
+            cli, "_client", lambda c: Client(c.application_id, c.private_key, opener=limited))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        code, out = self.run_cli("sync", "--backfill")
+        self.assertEqual(code, 0)
+        expected = (date.today() - timedelta(days=395)).isoformat()
+        self.assertIn(f"0 new operation(s) since {expected}", out)
 
 
 if __name__ == "__main__":

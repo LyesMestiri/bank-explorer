@@ -10,6 +10,7 @@ import re
 import secrets
 import sys
 import urllib.parse
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 
 from . import store
@@ -87,7 +88,8 @@ def cmd_auth_finish(cfg, args) -> int:
         accounts.append({
             "uid": acc["uid"],
             "alias": alias,
-            "name": acc.get("name") or acc.get("product") or "",
+            # "name" is often the holder's name; the product is more telling.
+            "name": acc.get("product") or acc.get("details") or acc.get("name") or "",
             "currency": acc.get("currency", ""),
             "iban_masked": _mask(iban),
         })
@@ -141,7 +143,15 @@ def cmd_sync(cfg, args) -> int:
     client = _client(cfg)
     conn = store.connect(cfg.db_path)
     errors = 0
-    for acc in all_accounts(state):
+    accounts = all_accounts(state)
+    if args.account:
+        accounts = [a for a in accounts if a["alias"] in args.account]
+        if not accounts:
+            print("No matching account.", file=sys.stderr)
+            return 1
+    if args.diagnose:
+        return _diagnose(cfg, client, accounts, args.since)
+    for acc in accounts:
         alias = acc["alias"]
         if acc["valid_until"] and _days_left(acc["valid_until"]) < 0:
             print(f"{alias}: consent expired, run 'auth start --bank \"{acc['bank']}\"'")
@@ -152,18 +162,12 @@ def cmd_sync(cfg, args) -> int:
             last = store.last_booking_date(conn, alias)
             if args.since:
                 start = args.since
-            elif last:
+                txs = client.transactions(acc["uid"], start)
+            elif last and not args.backfill:
                 start = (date.fromisoformat(last) - timedelta(days=cfg.overlap_days)).isoformat()
+                txs = client.transactions(acc["uid"], start)
             else:
-                start = (date.today() - timedelta(days=cfg.initial_history_days)).isoformat()
-            try:
-                txs = client.transactions(acc["uid"], start)
-            except ApiError as exc:
-                if last or args.since or not 400 <= exc.status < 500:
-                    raise
-                # First sync: many banks refuse more than ~90 days of history.
-                start = (date.today() - timedelta(days=89)).isoformat()
-                txs = client.transactions(acc["uid"], start)
+                start, txs = _fetch_deepest(client, acc["uid"], cfg.initial_history_days)
             n_new = store.insert_transactions(conn, alias, txs)
             print(f"{alias}: {n_new} new operation(s) since {start}, {n_bal} balance(s)")
         except ApiError as exc:
@@ -171,6 +175,43 @@ def cmd_sync(cfg, args) -> int:
             errors += 1
     _warn_expiry(cfg, state)
     return 1 if errors else 0
+
+
+FALLBACK_DAYS = (548, 455, 395, 365, 270, 180, 89)
+
+
+def _fetch_deepest(client, uid: str, max_days: int):
+    """Ask for the longest history the bank accepts: try max_days, then
+    shorter steps on each client error (banks reject too-old date_from)."""
+    depths = [max_days] + [d for d in FALLBACK_DAYS if d < max_days]
+    for i, days in enumerate(depths):
+        start = (date.today() - timedelta(days=days)).isoformat()
+        try:
+            return start, client.transactions(uid, start)
+        except ApiError as exc:
+            if not 400 <= exc.status < 500 or i == len(depths) - 1:
+                raise
+    raise AssertionError("unreachable")
+
+
+def _diagnose(cfg, client, accounts, since) -> int:
+    """Report what the API returns, without storing or printing any content:
+    counts per status, returned date range, and how many rows would be kept."""
+    start = since or (date.today() - timedelta(days=cfg.initial_history_days)).isoformat()
+    for acc in accounts:
+        try:
+            txs = client.transactions(acc["uid"], start)
+        except ApiError as exc:
+            print(f"{acc['alias']}: API error {exc.status} for date_from={start}")
+            continue
+        statuses = Counter(t.get("status") or "none" for t in txs)
+        dates = sorted(d for d in (t.get("booking_date") or t.get("value_date") for t in txs) if d)
+        kept = sum(1 for t in txs if store.normalize_transaction(t))
+        no_ref = sum(1 for t in txs if not (t.get("entry_reference") or t.get("transaction_id")))
+        span = f"{dates[0]} .. {dates[-1]}" if dates else "no dated row"
+        print(f"{acc['alias']}: asked from {start}, got {len(txs)} row(s), {span}")
+        print(f"  statuses: {dict(statuses)}  kept: {kept}  without bank reference: {no_ref}")
+    return 0
 
 
 def _warn_expiry(cfg, state) -> None:
@@ -233,6 +274,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("sync", help="fetch balances and transactions")
     s.add_argument("--since", help="YYYY-MM-DD, overrides the automatic start date")
+    s.add_argument("--account", action="append", help="only this alias (repeatable)")
+    s.add_argument("--backfill", action="store_true",
+                   help="fetch the longest history the bank accepts, even if already synced")
+    s.add_argument("--diagnose", action="store_true",
+                   help="count what the API returns, store and print nothing else")
     s.set_defaults(func=cmd_sync)
 
     sub.add_parser("status", help="consent expiry dates").set_defaults(func=cmd_status)
