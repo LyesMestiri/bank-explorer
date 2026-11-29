@@ -7,7 +7,8 @@ Your bank credentials never reach this tool: you approve access in your
 bank's own app, and the tool can only read balances and transactions.
 No payment can be made.
 
-> Status: early. Command-line sync to SQLite + CSV export, demo dataset, health check. A web interface
+> Status: early. Command-line sync to SQLite + CSV export, PDF statement import, local web
+> viewer with a per-bank dashboard, demo dataset, health check. A web interface
 > (Docker Compose, self-hosted) and PDF statement import are planned: see
 > [ROADMAP.md](ROADMAP.md).
 

@@ -10,3 +10,24 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
 .warn { color: var(--neg); } .dup { opacity: .6; }
 .banner { background: #f5a62333; padding: .4rem .8rem; border-radius: .4rem; margin: .5rem 0; }
 button { font: inherit; padding: .3rem .8rem; }
+
+/* --- dashboard --- */
+.hero { margin: 1.5rem 0 1rem; }
+.hero-label { margin: 0; font-weight: 600; color: var(--mut); }
+.hero-value { margin: .1rem 0 .3rem; font-size: 3rem; line-height: 1.1; font-weight: 600; }
+.small { font-size: .85em; }
+.banks { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); }
+.bank { border: 1px solid var(--bd); border-radius: .75rem; padding: 1rem; }
+.bank-head { display: flex; align-items: center; gap: .75rem; }
+.bank-head h2 { font-size: 1.05rem; margin: 0; }
+.bank-name { display: flex; flex-direction: column; min-width: 0; }
+.bank-total { margin: 0 0 0 auto; text-align: right; font-weight: 600; font-size: 1.15rem;
+              display: flex; flex-direction: column; }
+.logo { width: 36px; height: 36px; border-radius: .5rem; flex: none; object-fit: contain;
+        background: #fff; border: 1px solid var(--bd); }
+.monogram { display: grid; place-items: center; font-weight: 700; font-size: .85rem;
+            background: color-mix(in srgb, CanvasText 8%, Canvas); }
+.bank-accounts { list-style: none; margin: .75rem 0 0; padding: 0; }
+.bank-accounts li { display: grid; grid-template-columns: 1fr auto; column-gap: .75rem;
+                    padding: .45rem 0; border-top: 1px solid var(--bd); }
+.bank-accounts .amount { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }

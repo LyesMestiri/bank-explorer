@@ -11,8 +11,8 @@
     <tr>
       <td><a href="/accounts/{{ a.alias }}">{{ a.alias }}</a><br><span class="mut">{{ a.name }} {{ a.iban_masked }}</span></td>
       <td>{{ a.bank }}</td>
-      <td>{{ a.currency }}</td>
-      <td class="num">{{ a.balance_cents | money(a.currency) }}</td>
+      <td>{{ a.unit }}</td>
+      <td class="num">{{ a.balance_cents | money(a.unit) }}</td>
       <td>{{ (a.last_sync or "jamais")[:16] | replace("T", " ") }}</td>
       <td>
         {% set d = days_left[a.alias] %}

@@ -76,6 +76,15 @@ not evaluated.
   can be hidden; nothing is deleted. Heuristic, to be checked on real data by
   the owner.
 
+## Step 2b — Dashboard (done)
+
+- Home page: one total in the main currency (other currencies listed, never converted:
+  that would need a third-party rate source), one tile per bank with its logo, its
+  total and its accounts (latest balance, date, "old" mark for statement-only balances).
+- Bank logos come from the Enable Banking bank list, downloaded by the sync into the
+  data directory (trademarks: never in the repository), served locally, SVG sandboxed.
+- The balance's currency wins over the account's (some banks declare accounts "XXX").
+
 ## Step 3 — Ingest PDF statements
 
 Status: parser + reconciliation gate done for the BNP template (current account,

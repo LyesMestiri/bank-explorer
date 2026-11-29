@@ -125,6 +125,8 @@ def cmd_sync(cfg, args) -> int:
                   f"{r.balances} balance(s)")
     for bank, left in report.expiring:
         print(f"Warning: consent for {bank} expires in {left} day(s).")
+    if report.logos_saved:
+        print(f"{report.logos_saved} bank logo(s) saved for the viewer.")
     return 1 if report.errors else 0
 
 

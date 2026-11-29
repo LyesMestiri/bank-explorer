@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% set nav = "dashboard" %}
+{% block title %}Tableau de bord · bank-explorer{% endblock %}
+{% block content %}
+{% if not board.banks %}
+<p class="mut">Aucun compte : lance <code>bank-explorer sync</code> (ou <code>demo</code>).</p>
+{% else %}
+<section class="hero" aria-labelledby="total-label">
+  <p id="total-label" class="hero-label">Total des comptes</p>
+  <p class="hero-value {{ 'neg' if board.totals.get(board.main_currency, 0) < 0 }}">
+    {{ board.totals.get(board.main_currency, 0) | money(board.main_currency) }}</p>
+  <p class="mut">
+    {% if others %}En plus, hors {{ board.main_currency }} (non converti) :
+      {% for cur, v in others.items() %}{{ v | money(cur) }}{{ ", " if not loop.last }}{% endfor %}.
+    {% endif %}
+    Somme du dernier solde connu de chaque compte.
+  </p>
+</section>
+
+<div class="banks">
+{% for g in board.banks %}
+  <section class="bank" aria-labelledby="bank-{{ loop.index }}">
+    <header class="bank-head">
+      {% if has_logo(g.bank) %}
+        <img class="logo" src="/logos/{{ g.bank | slug }}" alt="" width="36" height="36">
+      {% else %}
+        <span class="logo monogram" aria-hidden="true">{{ g.bank | initials }}</span>
+      {% endif %}
+      <div class="bank-name">
+        <h2 id="bank-{{ loop.index }}">{{ g.bank }}</h2>
+        <span class="mut">{{ g.accounts | length }} compte{{ "s" if g.accounts | length > 1 }}</span>
+      </div>
+      <p class="bank-total">
+        {% for cur, v in g.totals.items() if cur == board.main_currency %}
+          <span class="{{ 'neg' if v < 0 }}">{{ v | money(cur) }}</span>{% endfor %}
+        {% for cur, v in g.totals.items() if cur != board.main_currency %}
+          <span class="mut small">{{ v | money(cur) }}</span>{% endfor %}
+      </p>
+    </header>
+    <ul class="bank-accounts">
+    {% for a in g.accounts %}
+      <li>
+        <a href="/accounts/{{ a.alias }}">{{ a.alias }}</a>
+        <span class="amount {{ 'neg' if (a.balance_cents or 0) < 0 }}">{{ a.balance_cents | money(a.unit) }}</span>
+        <span class="mut small">{{ a.name }}</span>
+        {% set old = a.stale(stale_before) %}
+        <span class="small {{ 'warn' if old else 'mut' }}">
+          {% if not a.balance_date %}aucun solde
+          {% elif old %}⚠ ancien · au {{ a.balance_date[8:10] }}/{{ a.balance_date[5:7] }}/{{ a.balance_date[:4] }}
+          {% elif a.last_sync %}synchronisé le {{ a.last_sync[8:10] }}/{{ a.last_sync[5:7] }}
+          {% else %}au {{ a.balance_date[8:10] }}/{{ a.balance_date[5:7] }}/{{ a.balance_date[:4] }}{% endif %}
+        </span>
+      </li>
+    {% endfor %}
+    </ul>
+  </section>
+{% endfor %}
+</div>
+{% endif %}
+{% endblock %}

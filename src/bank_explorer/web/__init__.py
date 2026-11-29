@@ -12,13 +12,16 @@ import urllib.parse
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from datetime import date, timedelta
+
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .. import store
-from ..services import viewer
+from ..services import logos, viewer
+from ..services.accounts import slug
 from ..services.status import days_left
 
 HERE = Path(__file__).parent
@@ -27,12 +30,22 @@ CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self';
        "connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 
 
+SYMBOLS = {"EUR": "\u20ac"}
+
+
 def money(cents: int | None, currency: str = "") -> str:
     if cents is None:
         return "-"
-    sign = "-" if cents < 0 else ""
+    sign = "\u2212" if cents < 0 else ""  # real minus sign
     units, frac = divmod(abs(cents), 100)
-    return f"{sign}{units:,}".replace(",", " ") + f",{frac:02d} {currency}".rstrip(" ")
+    unit = SYMBOLS.get(currency, currency)
+    grouped = f"{units:,}".replace(",", "\u202f")  # narrow no-break space
+    return f"{sign}{grouped},{frac:02d}" + (f"\u00a0{unit}" if unit else "")
+
+
+def initials(bank: str) -> str:
+    words = [w for w in re.split(r"[^\w]+", bank) if w]
+    return "".join(w[0] for w in words[:2]).upper() or "?"
 
 
 ALIAS_RE = re.compile(r"[a-z0-9][a-z0-9-]*")
@@ -53,20 +66,27 @@ def list_folders(root: Path, depth: int = 3) -> list[str]:
     return found
 
 
-def create_app(db_path: Path, statements_dir: Path | None = None) -> FastAPI:
+def create_app(db_path: Path, statements_dir: Path | None = None,
+               logo_dir: Path | None = None) -> FastAPI:
     """statements_dir enables the import page: only folders under it can be imported.
     Without it the app has no write path at all."""
+    logo_dir = logo_dir or db_path.parent / "logos"
     csrf_token = secrets.token_urlsafe(32)  # new at each start; only pages served by this app know it
     app = FastAPI(title="bank-explorer", docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")
     templates.env.filters["money"] = money
+    templates.env.filters["initials"] = initials
+    templates.env.filters["slug"] = slug
+    templates.env.globals["has_logo"] = lambda bank: logos.find(logo_dir, bank) is not None
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
         response = await call_next(request)
-        response.headers["Content-Security-Policy"] = CSP
+        # Logos may be SVG: served sandboxed so that opening one directly runs nothing.
+        response.headers["Content-Security-Policy"] = CSP + (
+            "; sandbox" if request.url.path.startswith("/logos/") else "")
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Cache-Control"] = "no-store"
@@ -93,6 +113,29 @@ def create_app(db_path: Path, statements_dir: Path | None = None) -> FastAPI:
         return templates.TemplateResponse(request, "operations.html", ctx)
 
     @app.get("/", response_class=HTMLResponse)
+    def dashboard_page(request: Request):
+        db = conn()
+        try:
+            board = viewer.dashboard(db)
+        finally:
+            db.close()
+        stale_before = (date.today() - timedelta(days=viewer.STALE_DAYS)).isoformat()
+        others = {c: v for c, v in board.totals.items() if c != board.main_currency}
+        return templates.TemplateResponse(request, "dashboard.html", {
+            "board": board, "others": others, "stale_before": stale_before})
+
+    @app.get("/logos/{name}")
+    def logo(name: str):
+        if not re.fullmatch(r"[a-z0-9-]+", name):
+            raise HTTPException(404)
+        for ext in logos.EXTENSIONS:
+            path = logo_dir / f"{name}.{ext}"
+            if path.is_file():
+                media = {"svg": "image/svg+xml", "jpg": "image/jpeg"}.get(ext, f"image/{ext}")
+                return FileResponse(path, media_type=media)
+        raise HTTPException(404)
+
+    @app.get("/accounts", response_class=HTMLResponse)
     def accounts_page(request: Request):
         db = conn()
         try:

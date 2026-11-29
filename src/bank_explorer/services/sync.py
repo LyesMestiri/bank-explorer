@@ -13,6 +13,7 @@ from .. import store
 from ..api import ApiError
 from ..config import Config, all_accounts, load_state
 from . import accounts as accounts_service
+from . import logos
 from .merge import merge_sources
 from .status import days_left
 
@@ -32,6 +33,7 @@ class AccountSync:
 class SyncReport:
     accounts: list[AccountSync] = field(default_factory=list)
     expiring: list[tuple[str, int]] = field(default_factory=list)  # (bank, days left)
+    logos_saved: int = 0
 
     @property
     def errors(self) -> int:
@@ -107,6 +109,12 @@ def sync(cfg: Config, client, conn: sqlite3.Connection, aliases: list[str] | Non
         except ApiError as exc:
             result.error = f"API error {exc.status}"
     report.expiring = expiring_consents(cfg, state)
+    try:  # cosmetic: never fails the sync
+        banks = {b for (b,) in conn.execute("SELECT DISTINCT bank FROM accounts")}
+        report.logos_saved = logos.ensure(client, cfg.country, banks, cfg.data_dir / "logos",
+                                          getattr(client, "_opener", None))
+    except Exception:
+        pass
     return report
 
 

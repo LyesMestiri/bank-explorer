@@ -22,6 +22,21 @@ class AccountSummary:
     last_sync: str | None
     balance_cents: int | None
     n_operations: int
+    balance_date: str | None = None
+    balance_currency: str | None = None
+
+    @property
+    def unit(self) -> str:
+        """Currency of the figure shown: the balance's own, else the account's. Some
+        banks declare an account with "XXX" (no currency) yet return EUR balances."""
+        return self.balance_currency or self.currency
+
+    def stale(self, before: str) -> bool:
+        """Recently synced accounts are current whatever reference date the bank gives;
+        otherwise (statement-only accounts) the balance date decides."""
+        if self.last_sync and self.last_sync[:10] >= before:
+            return False
+        return bool(self.balance_date) and self.balance_date < before
 
 
 def accounts(conn: sqlite3.Connection) -> list[AccountSummary]:
@@ -30,9 +45,49 @@ def accounts(conn: sqlite3.Connection) -> list[AccountSummary]:
                   a.last_sync,
                   (SELECT b.amount_cents FROM balances b WHERE b.account = a.alias
                    ORDER BY b.reference_date DESC, (b.balance_type = 'CLBD') DESC LIMIT 1),
-                  (SELECT COUNT(*) FROM transactions t WHERE t.account = a.alias)
+                  (SELECT COUNT(*) FROM transactions t WHERE t.account = a.alias),
+                  (SELECT b.reference_date FROM balances b WHERE b.account = a.alias
+                   ORDER BY b.reference_date DESC, (b.balance_type = 'CLBD') DESC LIMIT 1),
+                  (SELECT b.currency FROM balances b WHERE b.account = a.alias
+                   ORDER BY b.reference_date DESC, (b.balance_type = 'CLBD') DESC LIMIT 1)
            FROM accounts a ORDER BY a.bank, a.alias""").fetchall()
     return [AccountSummary(*r) for r in rows]
+
+
+STALE_DAYS = 7  # a balance older than this is shown as such
+
+
+@dataclass
+class BankGroup:
+    bank: str
+    accounts: list[AccountSummary]
+    totals: dict[str, int]  # currency -> cents (latest balance of each account)
+
+
+@dataclass
+class Dashboard:
+    banks: list[BankGroup]
+    totals: dict[str, int]  # currency -> cents, all banks
+    main_currency: str
+    oldest_balance: str | None
+
+
+def dashboard(conn: sqlite3.Connection, main_currency: str = "EUR") -> Dashboard:
+    """Accounts grouped by bank with the sum of their latest balances, per currency.
+    Currencies are never converted (that would need a third-party rate source)."""
+    groups: dict[str, BankGroup] = {}
+    totals: dict[str, int] = {}
+    for a in accounts(conn):
+        g = groups.setdefault(a.bank, BankGroup(a.bank, [], {}))
+        g.accounts.append(a)
+        if a.balance_cents is not None:
+            g.totals[a.unit] = g.totals.get(a.unit, 0) + a.balance_cents
+            totals[a.unit] = totals.get(a.unit, 0) + a.balance_cents
+    banks = sorted(groups.values(), key=lambda g: (-g.totals.get(main_currency, 0), g.bank))
+    for g in banks:
+        g.accounts.sort(key=lambda a: (a.unit != main_currency, -(a.balance_cents or 0), a.alias))
+    dates = [a.balance_date for g in banks for a in g.accounts if a.balance_date]
+    return Dashboard(banks, totals, main_currency, min(dates) if dates else None)
 
 
 def probable_card_debits(conn: sqlite3.Connection) -> set[tuple[str, str]]:

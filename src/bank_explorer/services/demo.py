@@ -114,8 +114,10 @@ def generate(data_dir: Path, today: date | None = None, seed: int = 42, months: 
     expiry = (datetime.now(timezone.utc) + timedelta(days=120)).isoformat(timespec="seconds")
     for alias, bank, name, currency in ACCOUNTS:
         counts[alias] = store.insert_transactions(conn, alias, per_account[alias])
+        # A deferred-debit card only owes the current month: earlier months were debited.
+        since = today.replace(day=1).isoformat() if alias == "demo-carte" else "0000"
         total = conn.execute("SELECT COALESCE(SUM(amount_cents), 0) FROM transactions "
-                             "WHERE account = ?", (alias,)).fetchone()[0]
+                             "WHERE account = ? AND booking_date >= ?", (alias, since)).fetchone()[0]
         opening = 100000 if alias != "demo-carte" else 0
         store.insert_balances(conn, alias, [{
             "balance_type": "CLBD", "reference_date": today.isoformat(),

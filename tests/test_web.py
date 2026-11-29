@@ -27,13 +27,13 @@ class WebTest(unittest.TestCase):
         cls.client = TestClient(create_app(cls.db), base_url="http://127.0.0.1")
 
     def test_pages_render(self):
-        for url in ("/", "/operations", "/accounts/demo-courant"):
+        for url in ("/", "/accounts", "/operations", "/accounts/demo-courant"):
             r = self.client.get(url)
             self.assertEqual(r.status_code, 200, url)
-        home = self.client.get("/").text
+        listing = self.client.get("/accounts").text
         for alias in ("demo-courant", "demo-carte", "demo-epargne", "demo-voyage"):
-            self.assertIn(alias, home)
-        self.assertIn("****0000", home)
+            self.assertIn(alias, listing)
+        self.assertIn("****0000", listing)
 
     def test_unknown_account_and_missing_db(self):
         self.assertEqual(self.client.get("/accounts/nope").status_code, 404)
@@ -145,9 +145,89 @@ class WebTest(unittest.TestCase):
         page = TestClient(create_app(tmp / "x.db"), base_url="http://127.0.0.1").get("/accounts/a").text
         self.assertEqual(page.count("relevé</span>"), 1)
 
+    # --- dashboard ----------------------------------------------------------
+    def test_dashboard_groups_by_bank_and_sums_per_currency(self):
+        conn = store.connect_readonly(self.db)
+        board = viewer.dashboard(conn)
+        self.assertEqual([g.bank for g in board.banks], ["Banque Demo", "Neobanque Demo"])
+        latest = {a.alias: a.balance_cents for g in board.banks for a in g.accounts}
+        demo_bank = board.banks[0]
+        self.assertEqual(demo_bank.totals, {"EUR": latest["demo-courant"] + latest["demo-carte"]
+                                                   + latest["demo-epargne"]})
+        self.assertEqual(board.totals["EUR"], demo_bank.totals["EUR"])  # CHF never added to EUR
+        self.assertEqual(board.totals["CHF"], latest["demo-voyage"])
+        # the card only owes the current month, so it stays small next to the current account
+        self.assertLess(abs(latest["demo-carte"]), latest["demo-courant"])
+
+    def test_dashboard_page(self):
+        page = self.client.get("/").text
+        self.assertIn("Total des comptes", page)
+        self.assertEqual(page.count('class="hero-value'), 1)  # exactly one hero figure
+        self.assertIn("hors EUR (non converti)", page)
+        self.assertIn('href="/accounts/demo-voyage"', page)
+        self.assertIn('class="logo monogram"', page)  # no logo downloaded in the demo: initials
+        self.assertIn(">BD<", page)
+
+    def test_stale_balance_is_marked_and_empty_db_has_a_message(self):
+        tmp = Path(tempfile.mkdtemp())
+        conn = store.connect(tmp / "s.db")
+        conn.execute("INSERT INTO accounts (alias, bank, currency) VALUES ('livret', 'B', 'EUR')")
+        conn.execute("INSERT INTO balances VALUES ('livret', 'CLBD', '2026-01-21', 1000, 'EUR', 'x')")
+        conn.commit()
+        conn.close()
+        page = TestClient(create_app(tmp / "s.db"), base_url="http://127.0.0.1").get("/").text
+        self.assertIn("ancien · au 21/01/2026", page)
+        empty = Path(tempfile.mkdtemp())
+        store.connect(empty / "e.db").close()
+        self.assertIn("Aucun compte", TestClient(create_app(empty / "e.db"),
+                                                 base_url="http://127.0.0.1").get("/").text)
+
+    def test_balance_currency_wins_over_undeclared_account_currency(self):
+        # Real case: an account declared "XXX" (no currency) with EUR balances.
+        tmp = Path(tempfile.mkdtemp())
+        conn = store.connect(tmp / "x.db")
+        conn.execute("INSERT INTO accounts (alias, bank, currency) VALUES ('a', 'B', 'XXX')")
+        conn.execute("INSERT INTO accounts (alias, bank, currency) VALUES ('b', 'B', 'EUR')")
+        conn.execute("INSERT INTO balances VALUES ('a', 'CLBD', '2026-11-28', 1000, 'EUR', 'x')")
+        conn.execute("INSERT INTO balances VALUES ('b', 'CLBD', '2026-11-28', 500, 'EUR', 'x')")
+        conn.commit()
+        board = viewer.dashboard(conn)
+        self.assertEqual(board.totals, {"EUR": 1500})
+        self.assertNotIn("XXX", TestClient(create_app(tmp / "x.db"), base_url="http://127.0.0.1").get("/").text)
+
+    def test_recently_synced_account_is_never_stale(self):
+        tmp = Path(tempfile.mkdtemp())
+        conn = store.connect(tmp / "y.db")
+        today = date.today().isoformat()
+        conn.execute("INSERT INTO accounts (alias, bank, currency, last_sync) VALUES ('api', 'B', 'EUR', ?)", (today + "T08:00:00",))
+        conn.execute("INSERT INTO accounts (alias, bank, currency) VALUES ('pdf', 'B', 'EUR')")
+        for alias in ("api", "pdf"):  # both with an old reference date
+            conn.execute("INSERT INTO balances VALUES (?, 'ITAV', '2026-01-05', 100, 'EUR', 'x')", (alias,))
+        conn.commit()
+        page = TestClient(create_app(tmp / "y.db"), base_url="http://127.0.0.1").get("/").text
+        self.assertEqual(page.count("⚠ ancien"), 1)
+        self.assertIn("synchronisé le", page)
+
+    def test_logo_is_served_locally_and_sandboxed(self):
+        tmp = Path(tempfile.mkdtemp())
+        conn = store.connect(tmp / "l.db")
+        conn.execute("INSERT INTO accounts (alias, bank, currency) VALUES ('a', 'Banque Test', 'EUR')")
+        conn.commit()
+        conn.close()
+        (tmp / "logos").mkdir()
+        (tmp / "logos" / "banque-test.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>")
+        client = TestClient(create_app(tmp / "l.db"), base_url="http://127.0.0.1")
+        self.assertIn('src="/logos/banque-test"', client.get("/").text)
+        r = client.get("/logos/banque-test")
+        self.assertEqual((r.status_code, r.headers["content-type"]), (200, "image/svg+xml"))
+        self.assertTrue(r.headers["content-security-policy"].endswith("; sandbox"))
+        for bad in ("../l.db", "BANQUE", "nope"):
+            self.assertEqual(client.get(f"/logos/{bad}").status_code, 404, bad)
+
     def test_money_format(self):
-        self.assertEqual(money(-123456, "EUR"), "-1 234,56 EUR")
-        self.assertEqual(money(5, "EUR"), "0,05 EUR")
+        self.assertEqual(money(-123456, "EUR"), "\u22121\u202f234,56\u00a0\u20ac")
+        self.assertEqual(money(72997, "CHF"), "729,97\u00a0CHF")
+        self.assertEqual(money(5, "EUR"), "0,05\u00a0\u20ac")
         self.assertEqual(money(None), "-")
 
 
