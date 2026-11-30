@@ -9,8 +9,8 @@ No payment can be made.
 
 > Status: early. Command-line sync to SQLite + CSV export, PDF statement import, local web
 > viewer with a per-bank dashboard and setup pages (bank consent, aliases, scheduled sync),
-> demo dataset, health check. Self-hosting (Docker Compose) is planned: see
-> [ROADMAP.md](ROADMAP.md).
+> demo dataset, health check, backups. Runs on a home server as a systemd service or a
+> container: see [DEPLOY.md](DEPLOY.md) and [ROADMAP.md](ROADMAP.md).
 
 ## How it works
 
@@ -65,6 +65,7 @@ uv run bank-explorer sync                              # fetch balances + transa
 uv run bank-explorer export-csv                        # one CSV per account and year
 uv run bank-explorer status                            # consent expiry dates
 uv run bank-explorer doctor                            # config, permissions, schema, API: OK / problem
+uv run bank-explorer backup [dir] [--keep 14]          # consistent copy of the database
 uv run bank-explorer statements check <pdf-or-folder>   # parse + reconcile PDF statements: OK / REJECTED
 uv run bank-explorer statements plan <folder>            # how statements chain (dates and counts only)
 uv run bank-explorer statements import <folder> --account <alias> [--bank B --name N] [--dry-run]

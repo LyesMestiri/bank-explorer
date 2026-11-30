@@ -15,8 +15,10 @@ from datetime import datetime, time as dtime, timezone
 
 from .. import store
 from ..config import Config
+from . import backup
 from . import sync as sync_service
 
+BACKUP_HOUR = 3  # local time; the copy is made at the first check after it
 TIME_RE = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 _lock = threading.Lock()  # one sync at a time in this process
 
@@ -142,6 +144,17 @@ class Scheduler:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
+    def backup_tick(self, now: datetime | None = None) -> bool:
+        """One database copy per day, from BACKUP_HOUR (local time) on; caught up if missed."""
+        now = now or datetime.now()
+        if now.hour < BACKUP_HOUR or not self.cfg.db_path.exists():
+            return False
+        dest = self.cfg.backups
+        if backup.last_date(dest) == now.strftime("%Y%m%d"):
+            return False
+        backup.backup(self.cfg.db_path, dest, self.cfg.backup_keep, now)
+        return True
+
     def tick(self, now: datetime | None = None) -> bool:
         """Run the sync if due. Returns True if a sync was started."""
         conn = store.connect(self.cfg.db_path)
@@ -162,10 +175,11 @@ class Scheduler:
 
     def _loop(self) -> None:
         while not self._stop.wait(self.interval):
-            try:
-                self.tick()
-            except Exception:
-                pass  # never kill the thread (database briefly locked, etc.)
+            for job in (self.tick, self.backup_tick):
+                try:
+                    job()
+                except Exception:
+                    pass  # never kill the thread (database briefly locked, disk full, etc.)
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._loop, name="bank-explorer-scheduler", daemon=True)

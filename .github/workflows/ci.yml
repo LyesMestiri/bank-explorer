@@ -25,6 +25,17 @@ jobs:
           uv sync --locked --no-dev
           uv run --no-dev python -m unittest discover -s tests
 
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Image builds (code only, nothing secret in the context)
+        run: docker build -t bank-explorer:ci .
+      - name: Image runs as non-root, on a read-only filesystem
+        run: |
+          test "$(docker run --rm --entrypoint id bank-explorer:ci -u)" = 10001
+          docker run --rm --read-only --tmpfs /tmp bank-explorer:ci demo --data-dir /tmp/demo
+
   gitleaks:
     runs-on: ubuntu-latest
     steps:

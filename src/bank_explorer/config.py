@@ -26,12 +26,18 @@ class Config:
     initial_history_days: int = 730
     overlap_days: int = 10
     renew_warning_days: int = 15
+    backup_dir: Path | None = None  # default: <data_dir>/backups
+    backup_keep: int = 14
     tls_cert: Path | None = None  # [web]: HTTPS for `web --setup` (bank redirect served by the app)
     tls_key: Path | None = None
 
     @property
     def db_path(self) -> Path:
         return self.data_dir / "bank-explorer.db"
+
+    @property
+    def backups(self) -> Path:
+        return self.backup_dir or self.data_dir / "backups"
 
 
 def _path(value: str) -> Path:
@@ -60,6 +66,8 @@ def load_config(path: str | None = None) -> Config:
             initial_history_days=int(sy.get("initial_history_days", 730)),
             overlap_days=int(sy.get("overlap_days", 10)),
             renew_warning_days=int(sy.get("renew_warning_days", 15)),
+            backup_dir=_path(st["backup_dir"]) if st.get("backup_dir") else None,
+            backup_keep=int(st.get("backup_keep", 14)),
             tls_cert=_path(web["tls_cert"]) if web.get("tls_cert") else None,
             tls_key=_path(web["tls_key"]) if web.get("tls_key") else None,
         )

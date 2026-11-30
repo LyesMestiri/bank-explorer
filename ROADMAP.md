@@ -153,9 +153,19 @@ thread instead of APScheduler (one daily job does not need it).
 
 ## Step 6 — Self-hosting
 
-- Docker image, `docker-compose.yml`, data and key mounted as volumes.
-- Login required before any exposure beyond localhost.
-- Remote access through a VPN (e.g. Tailscale) or a reverse proxy.
-- Target: a small home server such as a Raspberry Pi, possibly next to other
-  services: measure memory and CPU before committing to it. Rootless
-  container runtime preferred.
+Status: packaging done (see [DEPLOY.md](DEPLOY.md)); first deployment on a Raspberry Pi
+next to other containerised services, as a systemd service (decision 2026-11-30).
+
+- `bank-explorer backup [dir] [--keep N]`: consistent copy while the app runs (SQLite
+  online backup), checked, written under a temporary name then renamed, mode 600,
+  rotated. The scheduler makes one every night from 03:00, caught up if missed.
+- `contrib/systemd/bank-explorer.service`: dedicated user, read-only system, writable
+  data and config only, `/mnt` `/media` `/opt` `/srv` hidden, no capability, system-call
+  filter. No memory limit (some single-board kernels disable the memory controller).
+- `Dockerfile` (non-root, read-only filesystem, web extra only, amd64/arm64) and
+  `docker-compose.yml` (ports on 127.0.0.1 only, no capability). The image listens on
+  the container interface (`web --container`, refused outside the image). CI builds it.
+- Remote access: SSH tunnel to the server's 127.0.0.1. No login page yet: required
+  before any exposure beyond localhost (LAN, VPN, reverse proxy).
+- Databases, keys and configs stay on a filesystem with Unix permissions; FAT/exFAT
+  drives only as a second backup destination.

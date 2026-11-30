@@ -6,6 +6,7 @@
 .env
 .env.*
 state.json
+config/
 config.toml
 config.local.*
 !config.example.toml

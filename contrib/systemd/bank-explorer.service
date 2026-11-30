@@ -1,0 +1,56 @@
+# bank-explorer as a hardened systemd service (viewer, setup pages, daily sync, nightly backup).
+#
+# Assumes a dedicated user (here "bankexp", not in the docker or sudo groups) whose home holds:
+#   ~/bank-explorer/                 the code, installed with: uv sync --locked --no-dev --extra web
+#   ~/.config/enablebanking/         config.toml, private key, state.json, tls/  (700 / 600)
+#   ~/bank-explorer-data/            data_dir of the config: database, logos, backups (700)
+# Paths are written out: in a system unit %h is /root even with User=.
+# Install (as root): copy to /etc/systemd/system/, adjust User= and the paths, then
+#   systemctl daemon-reload && systemctl enable --now bank-explorer
+# Check the sandbox: systemd-analyze security bank-explorer
+# Reach it from another machine through an SSH tunnel only (it listens on 127.0.0.1).
+
+[Unit]
+Description=bank-explorer (read-only bank account viewer and sync)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=bankexp
+Group=bankexp
+WorkingDirectory=/home/bankexp/bank-explorer
+ExecStart=/home/bankexp/bank-explorer/.venv/bin/bank-explorer web --setup
+Restart=on-failure
+RestartSec=10
+UMask=0077
+
+# --- Sandbox: read-only system, writable data and config only ---
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/bankexp/bank-explorer-data /home/bankexp/.config/enablebanking
+InaccessiblePaths=-/mnt -/media -/opt -/srv
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+
+[Install]
+WantedBy=multi-user.target

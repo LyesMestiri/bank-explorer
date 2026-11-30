@@ -17,6 +17,9 @@ country = "FR"
 data_dir = "~/bank-explorer-data"
 # Sessions and account mapping (contains API session IDs: keep it private).
 state_file = "~/.config/enablebanking/state.json"
+# Nightly database copies made by `web --setup` (and `bank-explorer backup`).
+# backup_dir = "~/bank-explorer-data/backups"   # default: <data_dir>/backups
+# backup_keep = 14
 
 [sync]
 # History requested on the first sync of an account. Many banks only

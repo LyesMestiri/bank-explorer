@@ -1,0 +1,8 @@
+# Only the code goes into the build context: never data, keys or configs.
+*
+!pyproject.toml
+!uv.lock
+!.python-version
+!README.md
+!src/
+src/**/__pycache__

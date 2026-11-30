@@ -147,7 +147,8 @@ def cmd_demo(cfg, args) -> int:
 
 
 def cmd_web(cfg, args) -> int:
-    """Local viewer, always bound to 127.0.0.1 (there is no --host option)."""
+    """Local viewer, bound to 127.0.0.1 (no --host option; inside the Docker image only, it
+    listens on the container interface and the host publishes the port on 127.0.0.1)."""
     from pathlib import Path
 
     try:
@@ -201,6 +202,14 @@ def cmd_web(cfg, args) -> int:
     if statements_dir and not statements_dir.is_dir():
         print("--statements-dir is not a directory.", file=sys.stderr)
         return 1
+    bind = "127.0.0.1"
+    if args.container:
+        # Inside a container the app must listen on its own interface for the published
+        # port to reach it; the compose file publishes that port on the host's 127.0.0.1.
+        if os.environ.get("BANK_EXPLORER_IN_CONTAINER") != "1":
+            print("--container is only for the Docker image.", file=sys.stderr)
+            return 1
+        bind = "0.0.0.0"
     scheme, host = ("https", "localhost") if tls else ("http", "127.0.0.1")
     print(f"Viewer on {scheme}://{host}:{port}  (Ctrl+C to stop)")
     if setup:
@@ -209,7 +218,7 @@ def cmd_web(cfg, args) -> int:
                  else " Bank redirect not served here: paste the address on the page."))
     ssl = {"ssl_certfile": str(Path(args.tls_cert).expanduser()),
            "ssl_keyfile": str(Path(args.tls_key).expanduser())} if tls else {}
-    uvicorn.run(create_app(db_path, statements_dir, setup=setup), host="127.0.0.1", port=port,
+    uvicorn.run(create_app(db_path, statements_dir, setup=setup), host=bind, port=port,
                 access_log=False, log_level="warning", **ssl)
     return 0
 
@@ -336,6 +345,28 @@ def cmd_statements_import(cfg, args) -> int:
     return 1 if report.rejected or report.unresolved else 0
 
 
+def cmd_backup(cfg, args) -> int:
+    """Consistent copy of the database (safe while the app runs), older copies rotated."""
+    from pathlib import Path
+
+    from .services import backup as backup_service
+    if args.data_dir:
+        db_path = Path(args.data_dir).expanduser() / "bank-explorer.db"
+        dest = Path(args.dest).expanduser() if args.dest else db_path.parent / "backups"
+        keep = args.keep or backup_service.DEFAULT_KEEP
+    else:
+        cfg = load_config(args.config)
+        db_path, dest = cfg.db_path, Path(args.dest).expanduser() if args.dest else cfg.backups
+        keep = args.keep or cfg.backup_keep
+    try:
+        path = backup_service.backup(db_path, dest, keep)
+    except backup_service.BackupError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print(f"Backup written: {path.name} ({len(backup_service.existing(dest))} kept in {dest})")
+    return 0
+
+
 def cmd_doctor(cfg, args) -> int:
     from .config import DEFAULT_CONFIG, _path
     config_path = _path(args.config or os.environ.get("BANK_EXPLORER_CONFIG", DEFAULT_CONFIG))
@@ -410,6 +441,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--tls-cert", help="serve HTTPS with this certificate (e.g. made by mkcert); "
                    "with --setup, defaults to tls_cert in the [web] section of the config")
     s.add_argument("--tls-key", help="private key of that certificate")
+    s.add_argument("--container", action="store_true", help=argparse.SUPPRESS)  # Docker image only
     s.set_defaults(func=cmd_web, needs_config=False)
 
     st = sub.add_parser("statements", help="PDF bank statements (needs the 'pdf' extra)")
@@ -429,6 +461,13 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--data-dir", help="directory holding the database (default: from the config)")
     s.add_argument("--dry-run", action="store_true", help="compute and report, write nothing")
     s.set_defaults(func=cmd_statements_import, needs_config=False)
+
+    s = sub.add_parser("backup", help="consistent copy of the database, older copies rotated")
+    s.add_argument("dest", nargs="?", help="directory (default: backup_dir from the config, "
+                   "or <data_dir>/backups)")
+    s.add_argument("--keep", type=int, help="number of copies kept (default 14)")
+    s.add_argument("--data-dir", help="directory holding the database (default: from the config)")
+    s.set_defaults(func=cmd_backup, needs_config=False)
 
     s = sub.add_parser("doctor", help="check config, permissions, database, API (OK/problem only)")
     s.add_argument("--offline", action="store_true", help="skip the API call")

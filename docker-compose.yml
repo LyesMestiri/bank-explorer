@@ -1,0 +1,28 @@
+# Example: bank-explorer in a container, reachable from this machine only.
+#   mkdir -p config data && chmod 700 config data
+#   put config.toml (see DEPLOY.md, option B), private.key and tls/ in ./config
+#   BE_UID=$(id -u) BE_GID=$(id -g) docker compose up -d --build
+# The ports are published on 127.0.0.1 only: reach them from another machine through
+# an SSH tunnel, never by publishing on 0.0.0.0.
+name: bank-explorer
+
+services:
+  bank-explorer:
+    build: .
+    image: bank-explorer:local
+    restart: unless-stopped
+    # Run as your own user so the mounted folders stay yours:
+    #   BE_UID=$(id -u) BE_GID=$(id -g) docker compose up -d --build
+    user: "${BE_UID:-10001}:${BE_GID:-10001}"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ./config:/config
+      - ./data:/data
+    ports:
+      - "127.0.0.1:8443:8443"   # HTTPS with [web] tls_cert/tls_key (bank redirect served here)
+      - "127.0.0.1:8765:8765"   # plain HTTP without TLS
