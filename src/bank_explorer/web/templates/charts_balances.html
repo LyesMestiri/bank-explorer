@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Soldes · Graphiques · bank-explorer{% endblock %}
+{% block scripts %}<script src="/static/charts.js" defer></script>{% endblock %}
+{% block content %}
+{% include "_chart_tabs.html" %}
+<form class="filters" method="get" action="/charts/balances"
+      hx-get="/charts/balances" hx-trigger="change" hx-target="#chart-area" hx-select="#chart-area"
+      hx-swap="outerHTML" hx-push-url="true">
+  <input type="hidden" name="sel" value="1">
+  <fieldset>
+    <legend>Comptes</legend>
+    {% for a in accounts %}
+    <label><input type="checkbox" name="account" value="{{ a.alias }}" {% if a.alias in chosen %}checked{% endif %}>
+      {{ a.alias }}
+      {% if a.unit != "EUR" %}<span class="mut small">{{ a.unit }}</span>{% endif %}</label>
+    {% endfor %}
+  </fieldset>
+  <fieldset>
+    <legend>Période</legend>
+    {% for key, label in periods.items() %}
+    <label><input type="radio" name="period" value="{{ key }}" {% if key == period %}checked{% endif %}> {{ label }}</label>
+    {% endfor %}
+  </fieldset>
+  <label><input type="checkbox" name="total" value="true" {% if total %}checked{% endif %}> Total par devise</label>
+  <noscript><button type="submit">Afficher</button></noscript>
+</form>
+
+<div id="chart-area">
+{% if not groups %}
+  <p class="mut">Choisis au moins un compte qui a un solde connu.</p>
+{% endif %}
+{% for g in groups %}
+<section aria-label="Solde en {{ g.currency }}">
+  <h2>Solde en {{ g.currency }}</h2>
+  <ul class="legend">
+    {% for name, cls, last in g.legend %}
+    <li><span class="key line-key {{ cls }}" aria-hidden="true"></span>{{ name }} · {{ last | money(g.currency) }}</li>
+    {% endfor %}
+  </ul>
+  {{ g.svg | safe }}
+  <p class="notes">Solde de fin de journée reconstitué à partir des opérations et de {{ g.anchors }} solde(s) connu(s)
+    (banque, relevés).
+    {% if g.gaps %}<strong>{{ g.gaps }} écart(s)</strong> : à ces dates, le solde connu ne correspond pas aux opérations
+    (opération manquante ou en double) ; la courbe repart du solde connu.{% endif %}
+    {% if g.currency != "EUR" %}Jamais converti en euros.{% endif %}</p>
+  <details class="table-view">
+    <summary>Tableau (solde en fin de mois)</summary>
+    <table>
+      <thead><tr><th>Mois</th>{% for n in g.names %}<th class="num">{{ n }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for month, row in g.table %}
+        <tr><td>{{ month[5:7] }}/{{ month[:4] }}</td>
+          {% for n in g.names %}<td class="num {{ 'neg' if (row.get(n) or 0) < 0 }}">{{ row.get(n) | money(g.currency) }}</td>{% endfor %}</tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </details>
+</section>
+{% endfor %}
+{% if missing %}<p class="mut">Sans solde connu (non tracé) : {{ missing | join(", ") }}.</p>{% endif %}
+</div>
+{% endblock %}

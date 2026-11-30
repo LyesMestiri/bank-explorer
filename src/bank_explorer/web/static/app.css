@@ -31,3 +31,47 @@ button { font: inherit; padding: .3rem .8rem; }
 .bank-accounts li { display: grid; grid-template-columns: 1fr auto; column-gap: .75rem;
                     padding: .45rem 0; border-top: 1px solid var(--bd); }
 .bank-accounts .amount { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* --- charts (palette: validated categorical order, light and dark steps) --- */
+:root { --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17;
+        --s7: #6a4ce2; --s8: #ec4647; --s-other: #8c8c8c; --s-total: #191919;
+        --ink2: #666; --grid: #e7e7e7; --axis: #c2c2c2; }
+@media (prefers-color-scheme: dark) {
+  :root { --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23;
+          --s7: #9887ef; --s8: #eb6263; --s-other: #8c8c8c; --s-total: #efefef;
+          --ink2: #9c9c9c; --grid: #303030; --axis: #474747; }
+}
+.s1 { --c: var(--s1); } .s2 { --c: var(--s2); } .s3 { --c: var(--s3); } .s4 { --c: var(--s4); }
+.s5 { --c: var(--s5); } .s6 { --c: var(--s6); } .s7 { --c: var(--s7); } .s8 { --c: var(--s8); }
+.s-other { --c: var(--s-other); } .total { --c: var(--s-total); }
+.tabs { display: flex; gap: .25rem; margin: 1rem 0; border-bottom: 1px solid var(--bd); }
+.tabs a { padding: .35rem .8rem; text-decoration: none; border-radius: .4rem .4rem 0 0; }
+.tabs a[aria-current] { font-weight: 700; border: 1px solid var(--bd); border-bottom-color: Canvas;
+                        margin-bottom: -1px; }
+.filters { display: flex; flex-wrap: wrap; gap: .4rem 1rem; align-items: center; margin: .5rem 0; }
+.filters fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: .3rem .9rem; }
+.filters legend { float: left; margin-right: .5rem; color: var(--ink2); }
+.filters label { white-space: nowrap; }
+.chart { position: relative; margin: .5rem 0 0; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart .grid { stroke: var(--grid); stroke-width: 1; }
+.chart .grid.zero { stroke: var(--axis); }
+.chart .tick { fill: var(--ink2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.chart .line { fill: none; stroke: var(--c); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .dot { fill: var(--c); stroke: Canvas; stroke-width: 2; }
+.chart .cross { stroke: var(--axis); stroke-width: 1; visibility: hidden; }
+.chart .cross.on { visibility: visible; }
+.chart .seg { fill: var(--c); stroke: Canvas; stroke-width: 2; }
+.chart .hit { fill: transparent; }
+.chart .bar:hover .hit { fill: color-mix(in srgb, CanvasText 5%, transparent); }
+.chart .tip { position: absolute; top: .5rem; pointer-events: none; background: Canvas;
+              border: 1px solid var(--bd); border-radius: .4rem; padding: .35rem .6rem;
+              font-size: .85rem; box-shadow: 0 2px 8px #0002; white-space: nowrap; }
+.legend { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; margin: .5rem 0 0; padding: 0;
+          list-style: none; color: var(--ink2); font-size: .9rem; }
+.key { display: inline-block; width: .8rem; height: .8rem; border-radius: .2rem;
+       background: var(--c); margin-right: .4rem; vertical-align: -.05rem; }
+.legend .line-key, .tip .key { height: .2rem; border-radius: .1rem; vertical-align: .2rem; }
+details.table-view { margin: .75rem 0 1.5rem; }
+details.table-view summary { cursor: pointer; color: var(--ink2); }
+.notes { color: var(--ink2); font-size: .9rem; }

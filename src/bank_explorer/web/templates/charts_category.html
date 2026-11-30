@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}{{ heading }} · Graphiques · bank-explorer{% endblock %}
+{% block content %}
+{% include "_chart_tabs.html" %}
+{% if rules_error %}
+<p class="banner" role="alert">Fichier de règles inutilisable : {{ rules_error }}.</p>
+{% elif not has_rules %}
+<p class="banner" role="status">Aucune règle de classement.
+  {% if rules_path %}Crée <code>{{ rules_path }}</code> (droits 600){% else %}Lance l'interface avec
+  <code>--categories FICHIER</code>{% endif %} sur le modèle de <code>categories.example.toml</code> du dépôt.</p>
+{% elif not has_series %}
+<p class="banner" role="status">Aucune règle de catégorie « {{ category }} » dans le fichier de règles.</p>
+{% endif %}
+
+<form class="filters" method="get" action="/charts/{{ tab }}"
+      hx-get="/charts/{{ tab }}" hx-trigger="change" hx-target="#chart-area" hx-select="#chart-area"
+      hx-swap="outerHTML" hx-push-url="true">
+  <fieldset>
+    <legend>Période</legend>
+    {% for key, label in periods.items() %}
+    <label><input type="radio" name="period" value="{{ key }}" {% if key == period %}checked{% endif %}> {{ label }}</label>
+    {% endfor %}
+  </fieldset>
+  <fieldset>
+    <legend>Par</legend>
+    <label><input type="radio" name="by" value="month" {% if by == "month" %}checked{% endif %}> mois</label>
+    <label><input type="radio" name="by" value="year" {% if by == "year" %}checked{% endif %}> année</label>
+  </fieldset>
+  <noscript><button type="submit">Afficher</button></noscript>
+</form>
+
+<div id="chart-area">
+{% if has_series and not groups %}<p class="mut">Aucune opération retenue sur la période.</p>{% endif %}
+{% for g in groups %}
+<section aria-label="{{ heading }} en {{ g.currency }}">
+  <h2>{{ heading }} en {{ g.currency }} <span class="mut small">· {{ g.total | money(g.currency) }} sur la période</span></h2>
+  <ul class="legend">
+    {% for name, cls in g.legend %}<li><span class="key {{ cls }}" aria-hidden="true"></span>{{ name }}</li>{% endfor %}
+  </ul>
+  {{ g.svg | safe }}
+  <details class="table-view">
+    <summary>Tableau</summary>
+    <table>
+      <thead><tr><th>{{ "Mois" if by == "month" else "Année" }}</th>
+        {% for name, cls in g.legend %}<th class="num">{{ name }}</th>{% endfor %}<th class="num">Total</th></tr></thead>
+      <tbody>
+      {% for bucket, row, tot in g.table %}
+        <tr><td>{% if by == "month" %}{{ bucket[5:7] }}/{{ bucket[:4] }}{% else %}{{ bucket }}{% endif %}</td>
+          {% for name, cls in g.legend %}<td class="num">{% if row.get(name) %}{{ row[name] | money(g.currency) }}{% endif %}</td>{% endfor %}
+          <td class="num"><strong>{{ tot | money(g.currency) }}</strong></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </details>
+</section>
+{% endfor %}
+
+{% if category == "salaire" %}
+<p class="notes">Chaque versement compte pour le mois qu'il paie : mois écrit dans le libellé (règles
+  <code>period = "label"</code>), sinon mois précédent s'il arrive en début de mois (jusqu'au jour
+  <code>early_day</code>, 10 par défaut), sinon mois du versement.</p>
+{% if repeats %}
+<p class="banner" role="status">Mois avec plusieurs versements d'une même série (prime, ou versement
+  attribué au mauvais mois ?) :
+  {% for series, cur, month in repeats %}{{ series }} {{ month[5:7] }}/{{ month[:4] }}{{ ", " if not loop.last }}{% endfor %}.</p>
+{% endif %}
+{% else %}
+<p class="notes">Frais prélevés moins remboursements de frais. Pour les opérations dont le libellé indique une
+  commission (paiement ou retrait à l'étranger), seule la commission compte.</p>
+{% endif %}
+{% if duplicates_skipped %}<p class="notes">{{ duplicates_skipped }} doublon(s) probable(s) non compté(s) (carte qui répète un débit d'un autre compte).</p>{% endif %}
+
+{% if items %}
+<details class="table-view">
+  <summary>Opérations retenues ({{ items | length }})</summary>
+  <table>
+    <thead><tr><th>Date</th>{% if category == "salaire" %}<th>Mois payé</th>{% endif %}<th>Compte</th>
+      <th>Série</th><th>Libellé</th><th class="num">Opération</th>{% if category == "frais" %}<th class="num">Frais</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for it in items %}
+      <tr><td>{{ it.date }}</td>{% if category == "salaire" %}<td>{{ it.month[5:7] }}/{{ it.month[:4] }}</td>{% endif %}
+        <td>{{ it.account }}</td>
+        <td><span class="key {{ colour.get(it.series, 's-other') }}" aria-hidden="true"></span>{{ it.series }}</td>
+        <td class="small">{{ it.label }}</td>
+        <td class="num {{ 'neg' if it.amount_cents < 0 else 'pos' }}">{{ it.amount_cents | money(it.currency) }}</td>
+        {% if category == "frais" %}<td class="num">{{ it.value_cents | money(it.currency) }}</td>{% endif %}</tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</details>
+{% endif %}
+</div>
+{% endblock %}

@@ -30,6 +30,7 @@ class Config:
     backup_keep: int = 14
     tls_cert: Path | None = None  # [web]: HTTPS for `web --setup` (bank redirect served by the app)
     tls_key: Path | None = None
+    categories: Path | None = None  # [web]: salary/fee rules; default: next to the config file
 
     @property
     def db_path(self) -> Path:
@@ -70,6 +71,8 @@ def load_config(path: str | None = None) -> Config:
             backup_keep=int(st.get("backup_keep", 14)),
             tls_cert=_path(web["tls_cert"]) if web.get("tls_cert") else None,
             tls_key=_path(web["tls_key"]) if web.get("tls_key") else None,
+            categories=_path(web["categories"]) if web.get("categories")
+            else cfg_path.parent / "categories.toml",
         )
     except KeyError as exc:
         raise SystemExit(f"Missing config key: {exc}") from None

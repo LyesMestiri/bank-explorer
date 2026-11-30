@@ -33,3 +33,6 @@ dist/
 .DS_Store
 .vscode/
 .idea/
+
+# --- Classification rules (real labels): never commit ---
+categories.toml

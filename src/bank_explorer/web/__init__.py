@@ -1,7 +1,8 @@
 """Local web viewer: server-rendered, read-only, bound to 127.0.0.1.
 
 It reads the SQLite database through a read-only connection and never touches
-the config, the key or state.json. Assets are served from this package.
+the config, the key or state.json. Assets are served from this package. The charts
+also read the classification rules file (categories.toml), if one is given.
 """
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .. import store
 from ..services import logos, runs, viewer
+from . import charts as chart_pages
 from ..services.accounts import slug
 from ..services.status import days_left
 from . import setup as setup_pages
@@ -72,8 +74,10 @@ def list_folders(root: Path, depth: int = 3) -> list[str]:
 
 
 def create_app(db_path: Path, statements_dir: Path | None = None,
-               logo_dir: Path | None = None, setup: "SetupOptions | None" = None) -> FastAPI:
+               logo_dir: Path | None = None, setup: "SetupOptions | None" = None,
+               categories: Path | None = None) -> FastAPI:
     """statements_dir enables the import page: only folders under it can be imported.
+    categories is the rules file behind the salary and fee charts (read-only).
     setup enables the setup pages (consent, aliases), the only part that reads the config
     and state.json. Without either the app has no write path at all."""
     logo_dir = logo_dir or db_path.parent / "logos"
@@ -253,5 +257,6 @@ def create_app(db_path: Path, statements_dir: Path | None = None,
         data = await form_of(request)
         return result(request, data, False)
 
+    chart_pages.register(app, templates, conn, categories)
     setup_pages.register(app, templates, setup, form_of, csrf_token)
     return app

@@ -58,6 +58,18 @@ class DoctorTest(unittest.TestCase):
         self.assertIn("PROBLEM  private key is private", out)
         self.assertEqual(code, 1)
 
+    def test_rules_file_checked_when_present(self):
+        cfg, key = make_env(self.tmp)
+        _, out = self.run_doctor(cfg, key, "--offline")
+        self.assertNotIn("rules file", out)  # optional: no line when absent
+        rules = cfg.parent / "categories.toml"
+        rules.write_text('[[rule]]\ncategory = "frais"\nmatch = "SECRET_EMPLOYER("\n')
+        rules.chmod(0o644)
+        _, out = self.run_doctor(cfg, key, "--offline")
+        self.assertIn("PROBLEM  rules file (categories) is private", out)
+        self.assertIn("PROBLEM  rules file is valid", out)
+        self.assertNotIn("SECRET_EMPLOYER", out)
+
     def test_never_prints_values(self):
         cfg, key = make_env(self.tmp)
         _, out = self.run_doctor(cfg, key)

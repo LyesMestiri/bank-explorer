@@ -169,3 +169,23 @@ next to other containerised services, as a systemd service (decision 2026-11-30)
   before any exposure beyond localhost (LAN, VPN, reverse proxy).
 - Databases, keys and configs stay on a filesystem with Unix permissions; FAT/exFAT
   drives only as a second backup destination.
+
+## Step 7 — Charts
+
+Status: done, checked on the demo database only (server-rendered SVG, no chart library).
+
+- Charts page with three tabs. Balances: end-of-day balance of chosen accounts, one chart
+  per currency, optional total; history rebuilt backwards from the latest known balance,
+  restarting at every older known balance (statement closings), gaps counted. Salaries
+  and bank fees: stacked columns per month or year, table view, operations listed.
+- Classification rules in a local TOML file (`categories.toml`, next to the config,
+  never in the repository; `categories.example.toml` documents the format). First match
+  wins; `ignorer` excludes. Salary month: `day` (paid on or before day 10 -> previous
+  month), `label` (month written in the label) or `booking`. Fees: `amount_from` reads a
+  commission written inside a label; refunds count negative. Probable card duplicates are
+  not counted. Applied at read time: the viewer stays read-only.
+- `bank-explorer categories check`: operations per rule, counts and years only.
+  `doctor` checks the rules file (mode 600, valid) when it exists.
+- Charts follow the CSP: SVG with CSS classes, a small first-party script
+  (`static/charts.js`) for the line-chart crosshair, native tooltips on columns. Validated
+  categorical palette, light and dark.

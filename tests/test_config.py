@@ -31,6 +31,13 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(cfg.tls_cert, Path.home() / "c.pem")
         self.assertEqual(cfg.tls_key, Path.home() / "k-tls.pem")
 
+    def test_rules_file_defaults_next_to_the_config(self):
+        path = Path(tempfile.mkdtemp()) / "config.toml"
+        path.write_text(BASE)
+        self.assertEqual(load_config(str(path)).categories, path.parent / "categories.toml")
+        cfg = self.load(BASE + '[web]\ncategories = "~/regles.toml"\n')
+        self.assertEqual(cfg.categories, Path.home() / "regles.toml")
+
 
 if __name__ == "__main__":
     unittest.main()

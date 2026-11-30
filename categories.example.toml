@@ -1,0 +1,62 @@
+# Classification rules for the salary and bank-fee charts.
+#
+# Copy to ~/.config/enablebanking/categories.toml (chmod 600) and write your own
+# patterns. Your real rules name your employers and your bank's wording: they are
+# personal data and stay OUT of this repository (categories.toml is git-ignored).
+# Another location: [web] categories = "..." in config.toml, or web --categories FILE.
+# Check what each rule takes (counts only): bank-explorer categories check
+#
+# Each [[rule]]:
+#   category    "salaire", "frais" or "ignorer" (excluded from every chart)
+#   series      name shown on the chart (one colour per series, in file order)
+#   match       regular expression, case-insensitive, searched in the label and the
+#               counterparty (PDF line breaks are joined with a space)
+#   accounts    optional list of account aliases the rule is limited to
+#   sign        "credit", "debit" or "any" (default: credit for salaire, any otherwise)
+#   period      salaire only, which month a pay belongs to:
+#                 "day"     (default) paid on or before `early_day` -> previous month,
+#                           otherwise the month it is paid
+#                 "label"   the month written in the label ("PAIE MARS 2024", "03-2024",
+#                           "2024-03"), if at most 3 months before the payment;
+#                           otherwise as "day"
+#                 "booking" the month it is paid
+#   early_day   for "day" and "label" (default 10)
+#   amount_from frais only: regular expression with one group capturing the fee
+#               written inside the label (a card payment abroad "...+COMMISSION : 1,35");
+#               only that amount counts, not the whole operation
+#
+# The first matching rule wins: put "ignorer" rules and specific rules first.
+# A fee refund (a credit taken by a frais rule) counts as a negative fee.
+# Single-quoted strings are TOML literal strings: no doubled backslash needed.
+
+[[rule]]
+category = "ignorer"
+series = "Remboursements de soins"
+match = 'REMBOURSEMENT FRAIS MEDICAUX'
+
+[[rule]]
+category = "salaire"
+series = "Employeur Exemple"
+match = '/DE EMPLOYEUR EXEMPLE'
+
+[[rule]]
+category = "salaire"
+series = "Missions ponctuelles"
+match = '/DE PLATEFORME EXEMPLE'
+period = "label"
+
+[[rule]]
+category = "frais"
+series = "Cotisation"
+match = 'COTISATION .*OFFRE GROUPEE|FRAIS TENUE DE COMPTE'
+
+[[rule]]
+category = "frais"
+series = "Commissions a l'etranger"
+match = '\+ ?COMMISSION ?:'
+amount_from = 'COMMISSION ?: ?(\d+,\d\d)'
+
+[[rule]]
+category = "frais"
+series = "Incidents"
+match = 'COMMISSION D.?INTERVENTION|INTERETS DEBITEURS'

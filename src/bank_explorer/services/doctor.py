@@ -49,6 +49,17 @@ def run(cfg: Config, config_path: Path, client=None) -> list[Check]:
                         not _inside_git_tree(cfg.data_dir.resolve()),
                         "move data_dir out of the repository"))
 
+    if cfg.categories and cfg.categories.exists():  # optional: salary and fee rules
+        checks += _private(cfg.categories, "rules file (categories)",
+                           "run: chmod 600 on the rules file")
+        try:
+            from ..categories import RulesError, load
+            load(cfg.categories)
+            checks.append(Check("rules file is valid", True))
+        except (RulesError, OSError):
+            checks.append(Check("rules file is valid", False,
+                                "run 'bank-explorer categories check' for the details"))
+
     if cfg.db_path.exists():
         checks += _private(cfg.db_path, "database file", "run: chmod 600 on the database file")
         try:

@@ -35,7 +35,8 @@ sudo -u bankexp -H bash -c '
   mkdir -p -m 700 ~/.config/enablebanking ~/bank-explorer-data'
 ```
 
-Copy `config.toml`, the private key and `tls/` into `/home/bankexp/.config/enablebanking/`
+Copy `config.toml`, the private key, `tls/` and, for the salary and fee charts,
+`categories.toml` into `/home/bankexp/.config/enablebanking/`
 (700 for the directory, 600 for the files, owned by `bankexp`). In `config.toml`, point
 `private_key`, `state_file`, `data_dir` and `[web]` at the server's paths.
 

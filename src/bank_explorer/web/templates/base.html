@@ -7,12 +7,14 @@
   <title>{% block title %}bank-explorer{% endblock %}</title>
   <link rel="stylesheet" href="/static/app.css">
   <script src="/static/htmx.min.js" defer></script>
+  {% block scripts %}{% endblock %}
 </head>
 <body>
   <nav>
     <a href="/" {% if nav == "dashboard" %}aria-current="page"{% endif %}>Tableau de bord</a>
     <a href="/accounts" {% if nav == "accounts" %}aria-current="page"{% endif %}>Comptes</a>
     <a href="/operations" {% if nav == "all" %}aria-current="page"{% endif %}>Toutes les opérations</a>
+    <a href="/charts" {% if nav == "charts" %}aria-current="page"{% endif %}>Graphiques</a>
     <a href="/imports" {% if nav == "imports" %}aria-current="page"{% endif %}>Imports</a>
     <a href="/setup" {% if nav == "setup" %}aria-current="page"{% endif %}>Réglages</a>
   </nav>

@@ -15,6 +15,61 @@ from .. import store
 from . import accounts as accounts_service
 
 MARKER = ".bank-explorer-demo"
+RULES_FILE = "categories.toml"
+MOIS = ["JANVIER", "FEVRIER", "MARS", "AVRIL", "MAI", "JUIN", "JUILLET", "AOUT", "SEPTEMBRE",
+        "OCTOBRE", "NOVEMBRE", "DECEMBRE"]
+
+# Classification rules for the fictitious labels below (salary and fee charts).
+# Real rules live outside the repository, next to the config.
+DEMO_RULES = r"""
+# Demo rules: fictitious labels only. First matching rule wins.
+# Single quotes: TOML literal strings, so regular expressions need no doubled backslash.
+
+[[rule]]
+category = "ignorer"
+series = "Remboursements de soins"
+match = "REMBOURSEMENT FRAIS MEDICAUX"
+
+[[rule]]
+category = "salaire"
+series = "Employeur Fictif"
+match = "/DE EMPLOYEUR FICTIF SA"
+# paid at the end of the month it pays: the default rule (period = "day") keeps that month
+
+[[rule]]
+category = "salaire"
+series = "Societe Imaginaire"
+match = "/DE SOCIETE IMAGINAIRE"
+# paid early in the next month: on or before day 10 counts for the previous month
+
+[[rule]]
+category = "salaire"
+series = "Extras"
+match = "/DE PLATEFORME EXTRAS DEMO"
+period = "label"   # paid about two months late; the label says which month
+
+[[rule]]
+category = "frais"
+series = "Cotisation"
+match = "COTISATION OFFRE GROUPEE"
+
+[[rule]]
+category = "frais"
+series = "Commissions a l'etranger"
+match = '\+ ?COMMISSION ?:'
+amount_from = 'COMMISSION ?: ?(\d+,\d\d)'
+
+[[rule]]
+category = "frais"
+series = "Incidents"
+match = "COMMISSION D.?INTERVENTION"
+
+[[rule]]
+category = "frais"
+series = "Retraits hors zone euro"
+match = "FRAIS RETRAIT HORS ZONE"
+accounts = ["demo-voyage"]
+"""
 
 SHOPS = ["SUPERMARCHE DU COIN", "BOULANGERIE FICTIVE", "CAFE DES TESTS", "PHARMACIE EXEMPLE",
          "LIBRAIRIE IMAGINAIRE", "STATION SERVICE DEMO", "RESTAURANT LE MOCK", "CINEMA FICTIF"]
@@ -56,7 +111,7 @@ def check_target(data_dir: Path) -> None:
             f"{data_dir} is not empty and not a demo directory: refusing to write there.")
 
 
-def generate(data_dir: Path, today: date | None = None, seed: int = 42, months: int = 18) -> dict:
+def generate(data_dir: Path, today: date | None = None, seed: int = 42, months: int = 36) -> dict:
     """Write a fresh demo database into data_dir (replaced if it was a demo one)."""
     check_target(data_dir)
     today = today or date.today()
@@ -67,6 +122,7 @@ def generate(data_dir: Path, today: date | None = None, seed: int = 42, months: 
         stale.unlink()
 
     rng = random.Random(seed)
+    extra = random.Random(seed + 1)  # salaries and fees: separate stream, same determinism
     conn = store.connect(db_path)
     counts = {}
     n = 0
@@ -83,10 +139,10 @@ def generate(data_dir: Path, today: date | None = None, seed: int = 42, months: 
         if day(2) > today:
             continue
         per_account["demo-courant"] += [
-            _tx(ref(), day(1), 215000, "EUR", "VIREMENT SALAIRE", "EMPLOYEUR FICTIF SA"),
             _tx(ref(), day(3), -72000, "EUR", "LOYER", "AGENCE EXEMPLE"),
             _tx(ref(), day(5), -4990, "EUR", "ABONNEMENT FIBRE", "OPERATEUR DEMO"),
         ]
+        per_account["demo-courant"] += _salaries_and_fees(start, today, ref, extra)
         if start.month % 3 == 0:
             per_account["demo-courant"].append(
                 _tx(ref(), day(12), -15000, "EUR", "VIREMENT EPARGNE", "LIVRET DEMO"))
@@ -110,6 +166,10 @@ def generate(data_dir: Path, today: date | None = None, seed: int = 42, months: 
             per_account["demo-voyage"].append(
                 _tx(ref(), day(rng.randint(1, 28)), -rng.randint(500, 12000), "CHF",
                     "PAIEMENT CARTE VOYAGE", rng.choice(SHOPS)))
+            if extra.random() < 0.5:
+                per_account["demo-voyage"].append(
+                    _tx(ref(), day(extra.randint(1, 28)), -200, "CHF",
+                        "FRAIS RETRAIT HORS ZONE EURO", None))
 
     expiry = (datetime.now(timezone.utc) + timedelta(days=120)).isoformat(timespec="seconds")
     for alias, bank, name, currency in ACCOUNTS:
@@ -119,10 +179,17 @@ def generate(data_dir: Path, today: date | None = None, seed: int = 42, months: 
         total = conn.execute("SELECT COALESCE(SUM(amount_cents), 0) FROM transactions "
                              "WHERE account = ? AND booking_date >= ?", (alias, since)).fetchone()[0]
         opening = 100000 if alias != "demo-carte" else 0
+        points = [(today.isoformat(), opening + total)]
+        if alias == "demo-courant":  # quarter-end closing balances, as statements give them
+            for d in _quarter_ends(today, months):
+                before = conn.execute(
+                    "SELECT COALESCE(SUM(amount_cents), 0) FROM transactions "
+                    "WHERE account = ? AND booking_date <= ?", (alias, d.isoformat())).fetchone()[0]
+                points.append((d.isoformat(), opening + before))
         store.insert_balances(conn, alias, [{
-            "balance_type": "CLBD", "reference_date": today.isoformat(),
-            "balance_amount": {"amount": str(Decimal(opening + total) / 100),
-                               "currency": currency}}])
+            "balance_type": "CLBD", "reference_date": d,
+            "balance_amount": {"amount": str(Decimal(cents) / 100), "currency": currency}}
+            for d, cents in points])
         accounts_service.mirror(conn, {"alias": alias, "bank": bank, "name": name,
                                        "currency": currency, "iban_masked": "****0000",
                                        "valid_until": expiry})
@@ -130,4 +197,68 @@ def generate(data_dir: Path, today: date | None = None, seed: int = 42, months: 
                      (datetime.now(timezone.utc).isoformat(timespec="seconds"), alias))
     conn.commit()
     conn.close()
+    rules = data_dir / RULES_FILE
+    rules.write_text(DEMO_RULES)
+    rules.chmod(0o600)
     return counts
+
+
+def _quarter_ends(today: date, months: int) -> list[date]:
+    out = []
+    for start in _month_starts(today, months):
+        if start.month in (1, 4, 7, 10) and start <= today:
+            out.append(start - timedelta(days=1))
+    return out
+
+
+def _salaries_and_fees(start: date, today: date, ref, rng: random.Random) -> list[dict]:
+    """One month of salary and bank-fee operations on the current account.
+
+    Two fictitious employers: the first pays at the end of the month it pays, the
+    second early in the next month with the month in the label (once wrong, as
+    happens), plus a 13th month, occasional extras paid two months late, a fee
+    package whose price rises, foreign card payments carrying a commission, a
+    rare incident fee and one fee refund."""
+    out = []
+
+    def day(d: int) -> date:
+        return start + timedelta(days=d - 1)
+
+    def add(d: date, cents: int, label: str) -> None:
+        if d <= today:
+            out.append(_tx(ref(), d, cents, "EUR", label, None))
+
+    age = (today.year - start.year) * 12 + today.month - start.month  # months before today
+    if age >= 16:
+        pay = 215000 + 4300 * ((34 - age) // 12)
+        add(day(26 + rng.randint(0, 2)), pay,
+            "VIR SEPA RECU /DE EMPLOYEUR FICTIF SA /MOTIF SALAIRE /REF DEMO")
+    else:
+        prev = (start - timedelta(days=1)).replace(day=1)  # the month this pay is for
+        if age < 15:
+            pay = 260000 + (7800 if prev.year >= today.year else 0)
+            named = MOIS[prev.month - 1] if age != 6 else MOIS[prev.month - 2]  # one wrong label
+            add(day(1 + rng.randint(0, 2)), pay,
+                f"VIR SEPA RECU /DE SOCIETE IMAGINAIRE SAS /MOTIF PAIE {named} {prev.year} /REF DEMO")
+        if start.month == 12:
+            add(day(20), 130000, "VIR SEPA RECU /DE SOCIETE IMAGINAIRE SAS /MOTIF PRIME 13E MOIS")
+    if age % 4 == 1:
+        worked = (start - timedelta(days=45)).replace(day=1)
+        add(day(18 + rng.randint(0, 4)), rng.randint(120, 320) * 100,
+            f"VIR SEPA RECU /DE PLATEFORME EXTRAS DEMO /MOTIF EXTRAS {MOIS[worked.month - 1]} {worked.year}")
+
+    add(day(3), -850 if age >= 12 else -920,
+        "COMMISSIONS COTISATION OFFRE GROUPEE DE SERVICES")
+    if age == 2:
+        add(day(4), 920, "RETROCESSION - (REMISE) COTISATION OFFRE GROUPEE DE SERVICES")
+    if rng.random() < 0.15:
+        add(day(rng.randint(8, 25)), -800, "COMMISSIONS COMMISSION D INTERVENTION")
+    if rng.random() < 0.2:
+        usd, fee = rng.randint(2000, 15000), rng.randint(90, 450)
+        add(day(rng.randint(5, 25)), -(usd * 92 // 100 + fee),
+            f"FACTURE CARTE DU {start:%d%m%y} HOTEL EXEMPLE USA {usd // 100},{usd % 100:02d}USD"
+            f"+COMMISSION : {fee // 100},{fee % 100:02d}")
+    if rng.random() < 0.1:
+        add(day(rng.randint(5, 25)), rng.randint(2000, 9000),
+            "VIR SEPA RECU /DE MUTUELLE DEMO /MOTIF REMBOURSEMENT FRAIS MEDICAUX")
+    return out

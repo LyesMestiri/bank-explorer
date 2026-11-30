@@ -24,7 +24,8 @@ class WebTest(unittest.TestCase):
         cls.dir = Path(tempfile.mkdtemp()) / "demo"
         demo.generate(cls.dir, today=date(2026, 11, 29))
         cls.db = cls.dir / "bank-explorer.db"
-        cls.client = TestClient(create_app(cls.db), base_url="http://127.0.0.1")
+        cls.client = TestClient(create_app(cls.db, categories=cls.dir / "categories.toml"),
+                                base_url="http://127.0.0.1")
 
     def test_pages_render(self):
         for url in ("/", "/accounts", "/operations", "/accounts/demo-courant"):
@@ -56,6 +57,40 @@ class WebTest(unittest.TestCase):
         for path in (WEB / "templates").glob("*.html"):
             self.assertIsNone(re.search(r"(src|href)=[\"']?(https?:)?//", path.read_text()), path)
         self.assertEqual(self.client.get("/static/htmx.min.js").status_code, 200)
+
+    def test_chart_pages(self):
+        r = self.client.get("/charts", follow_redirects=False)
+        self.assertEqual((r.status_code, r.headers["location"]), (303, "/charts/balances"))
+        for url in ("/charts/balances", "/charts/balances?sel=1&account=demo-voyage&period=all",
+                    "/charts/balances?sel=1&account=nope", "/charts/salaries",
+                    "/charts/salaries?by=year&period=1y", "/charts/fees", "/charts/fees?by=bogus&period=x"):
+            r = self.client.get(url)
+            self.assertEqual(r.status_code, 200, url)
+            self.assertEqual(r.headers["Content-Security-Policy"], CSP)
+            self.assertNotIn(" style=", r.text, url)  # the CSP forbids inline styles
+        page = self.client.get("/charts/balances").text
+        self.assertEqual(page.count('class="chart line-chart"'), 1)  # first visit: EUR accounts
+        self.assertIn("Total", page)
+        self.assertIn("/static/charts.js", page)
+        self.assertIn("Solde en CHF", self.client.get(
+            "/charts/balances?sel=1&account=demo-voyage").text)
+        sal = self.client.get("/charts/salaries").text
+        self.assertIn("Societe Imaginaire", sal)
+        self.assertIn('class="chart bar-chart"', sal)
+        self.assertIn("Frais bancaires en CHF", self.client.get("/charts/fees").text)
+        self.assertEqual(self.client.get("/static/charts.js").status_code, 200)
+
+    def test_chart_pages_without_or_with_bad_rules(self):
+        bare = TestClient(create_app(self.db), base_url="http://127.0.0.1")
+        self.assertIn("Aucune règle de classement", bare.get("/charts/salaries").text)
+        bad = Path(tempfile.mkdtemp()) / "categories.toml"
+        bad.write_text('[[rule]]\ncategory = "frais"\nmatch = "("\n')
+        broken = TestClient(create_app(self.db, categories=bad), base_url="http://127.0.0.1")
+        r = broken.get("/charts/fees")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("rule 1, match: invalid", r.text)
+        bad.write_text('[[rule]]\ncategory = "frais"\nseries = "Cotis"\nmatch = "COTISATION"\n')
+        self.assertIn("Cotis", broken.get("/charts/fees").text)  # re-read when the file changes
 
     def test_pagination_with_htmx_partial(self):
         first = self.client.get("/accounts/demo-courant")

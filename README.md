@@ -73,7 +73,31 @@ uv run bank-explorer demo                              # fictitious database in 
 uv run bank-explorer web --data-dir ~/bank-explorer-demo   # viewer on http://127.0.0.1:8765
 #   add --statements-dir <folder of PDFs> to enable the Imports page (preview, then confirm)
 uv run bank-explorer web --setup                          # also the setup pages: link or renew a bank, aliases
+uv run bank-explorer categories check                     # operations taken by each salary/fee rule (counts only)
 ```
+
+### Charts
+
+The Charts page (`/charts`) has three tabs:
+
+- **Balances**: end-of-day balance of the accounts you tick, over 3 months to all
+  history, one chart per currency (never converted), with an optional total. The history
+  is rebuilt from the operations and every known balance (bank balances, closing balance
+  of each imported statement); where a known balance disagrees with the operations the
+  curve restarts from it and the page counts the gap.
+- **Salaries** and **Bank fees**: per month or per year, one colour per series, with
+  the operations taken listed underneath for checking. A salary counts for the month it
+  pays (paid early in a month -> the previous month, or the month written in the label);
+  a fee refund counts negative; for a card payment abroad only the commission written in
+  the label counts.
+
+Which operations are salaries or fees is decided by rules matching the labels, in
+`~/.config/enablebanking/categories.toml` (another path: `[web] categories` in the
+config, or `web --categories FILE`; with `web --data-dir D`, `D/categories.toml`, which
+`demo` writes). Those rules name your employers: **keep them out of the repository**
+(`categories.toml` is git-ignored). Start from `categories.example.toml`, `chmod 600`,
+then `bank-explorer categories check`. The file is re-read when it changes; nothing is
+written to the database.
 
 ### Setup pages and the bank's redirect
 
@@ -114,6 +138,7 @@ bank (sometimes only 90 days), so syncing early and often keeps it complete.
 |---|---|---|
 | Code | this repository | yes |
 | Private key, certificate, config, sessions | `~/.config/enablebanking/` | **never** |
+| Salary and fee rules (`categories.toml`) | `~/.config/enablebanking/` | **never** (example only) |
 | Database and CSV exports | `data_dir` from the config | **never** |
 
 The `.gitignore` excludes keys, configs and data files, and a

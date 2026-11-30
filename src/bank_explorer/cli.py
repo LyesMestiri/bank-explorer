@@ -182,7 +182,9 @@ def cmd_web(cfg, args) -> int:
     elif args.data_dir:
         db_path = Path(args.data_dir).expanduser() / "bank-explorer.db"
     else:
-        db_path = load_config(args.config).db_path
+        cfg = load_config(args.config)
+        db_path = cfg.db_path
+    categories = _categories_path(cfg, args)
     port = args.port
     if port is None:
         port = 8765
@@ -218,8 +220,58 @@ def cmd_web(cfg, args) -> int:
                  else " Bank redirect not served here: paste the address on the page."))
     ssl = {"ssl_certfile": str(Path(args.tls_cert).expanduser()),
            "ssl_keyfile": str(Path(args.tls_key).expanduser())} if tls else {}
-    uvicorn.run(create_app(db_path, statements_dir, setup=setup), host=bind, port=port,
+    uvicorn.run(create_app(db_path, statements_dir, setup=setup, categories=categories),
+                host=bind, port=port,
                 access_log=False, log_level="warning", **ssl)
+    return 0
+
+
+def _categories_path(cfg, args):
+    """Rules file for the salary and fee charts: --categories, else next to the database
+    given by --data-dir (the demo writes its rules there), else the config's [web]
+    categories (default: categories.toml beside config.toml)."""
+    from pathlib import Path
+    if getattr(args, "categories", None):
+        return Path(args.categories).expanduser()
+    if getattr(args, "data_dir", None) and not getattr(args, "setup", False):
+        return Path(args.data_dir).expanduser() / "categories.toml"
+    return (cfg or load_config(args.config)).categories
+
+
+def cmd_categories_check(cfg, args) -> int:
+    """Per rule: how many operations it takes and the years they span. Counts only:
+    no label, no amount."""
+    from pathlib import Path
+
+    from .categories import RulesError, load
+    from .services import charts as charts_service
+
+    path = _categories_path(cfg, args)
+    if not path.is_file():
+        print("No rules file: see categories.example.toml.", file=sys.stderr)
+        return 1
+    try:
+        rules = load(path)
+    except RulesError as exc:
+        print(f"Rules file unusable: {exc}", file=sys.stderr)
+        return 1
+    db_path = (Path(args.data_dir).expanduser() / "bank-explorer.db" if args.data_dir
+               else (cfg or load_config(args.config)).db_path)
+    if not db_path.exists():
+        print("No database: run 'sync' or 'demo' first.", file=sys.stderr)
+        return 1
+    conn = store.connect_readonly(db_path)
+    try:
+        stats = charts_service.rule_counts(conn, rules)
+        total = conn.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
+    finally:
+        conn.close()
+    for s in stats:
+        years = f"{s['first']}-{s['last']}" if s["operations"] else "-"
+        print(f"rule {s['rule']:>2}  {s['category']:<8} {s['operations']:>5} op.  {years:<9}  {s['series']}")
+    unused = [s["rule"] for s in stats if not s["operations"]]
+    print(f"{sum(s['operations'] for s in stats)} of {total} operations classified."
+          + (f" Unused rule(s): {', '.join(map(str, unused))}." if unused else ""))
     return 0
 
 
@@ -442,7 +494,16 @@ def build_parser() -> argparse.ArgumentParser:
                    "with --setup, defaults to tls_cert in the [web] section of the config")
     s.add_argument("--tls-key", help="private key of that certificate")
     s.add_argument("--container", action="store_true", help=argparse.SUPPRESS)  # Docker image only
+    s.add_argument("--categories", help="rules file for the salary and fee charts (default: "
+                   "categories.toml next to the config, or in --data-dir)")
     s.set_defaults(func=cmd_web, needs_config=False)
+
+    ct = sub.add_parser("categories", help="salary and fee rules (categories.toml)")
+    ctsub = ct.add_subparsers(dest="categories_command", required=True)
+    s = ctsub.add_parser("check", help="operations taken by each rule (counts and years only)")
+    s.add_argument("--categories", help="rules file (default: next to the config, or in --data-dir)")
+    s.add_argument("--data-dir", help="directory holding the database (default: from the config)")
+    s.set_defaults(func=cmd_categories_check, needs_config=False)
 
     st = sub.add_parser("statements", help="PDF bank statements (needs the 'pdf' extra)")
     stsub = st.add_subparsers(dest="statements_command", required=True)
