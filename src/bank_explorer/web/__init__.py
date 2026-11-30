@@ -95,7 +95,10 @@ def create_app(db_path: Path, statements_dir: Path | None = None,
         response.headers["Content-Security-Policy"] = CSP + (
             "; sandbox" if request.url.path.startswith("/logos/") else "")
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Referrer-Policy"] = "no-referrer"
+        # same-origin, not no-referrer: with no-referrer browsers send "Origin: null" on
+        # same-origin POSTs (Fetch standard), which the Origin check would refuse.
+        # Nothing is sent to other sites either way.
+        response.headers["Referrer-Policy"] = "same-origin"
         response.headers["Cache-Control"] = "no-store"
         return response
 

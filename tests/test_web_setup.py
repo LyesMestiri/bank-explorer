@@ -80,6 +80,12 @@ class SetupPagesTest(unittest.TestCase):
         self.assertEqual(r.status_code, 400)
         self.assertIn('class="banner warn"', r.text)  # readable for HTMX, not JSON
 
+    def test_referrer_policy_lets_browsers_send_the_origin(self):
+        # "no-referrer" makes browsers send "Origin: null" on POSTs: every form would be refused.
+        self.assertEqual(self.client.get("/setup").headers["Referrer-Policy"], "same-origin")
+        r = self.post("/setup/link", headers={"Origin": "https://localhost:8443"}, bank="Banque Demo")
+        self.assertEqual(r.status_code, 200)
+
     def test_csrf_and_origin(self):
         r = self.client.post("/setup/link", content="token=wrong&bank=Banque+Demo", headers=FORM)
         self.assertEqual(r.status_code, 403)
