@@ -42,6 +42,26 @@
 </form>
 <div id="link" aria-live="polite"></div>
 
+<h2>Synchronisation</h2>
+{% if saved %}<p class="banner">Planification enregistrée.</p>{% endif %}
+<form method="post" action="/setup/schedule">
+  <input type="hidden" name="token" value="{{ token }}">
+  <p><label><input type="checkbox" name="enabled" value="1" {{ "checked" if sync_time }}>
+    Synchro quotidienne à</label>
+    <input type="time" name="time" value="{{ sync_time or '20:00' }}" aria-label="Heure de la synchro">
+    <button type="submit">Enregistrer</button></p>
+</form>
+<p class="mut small">
+  {% if not scheduler %}Le planificateur ne tourne pas dans ce processus.
+  {% elif sync_time %}Tourne tant que cette application est lancée ; une synchro manquée
+    (machine en veille) est rattrapée une fois au réveil.
+  {% else %}Synchro quotidienne désactivée.{% endif %}</p>
+<form hx-post="/setup/sync-now" hx-target="#runs" hx-swap="outerHTML">
+  <input type="hidden" name="token" value="{{ token }}">
+  <p><button type="submit">Synchroniser maintenant</button></p>
+</form>
+{% set polling = runs and runs[0].running %}{% include "_runs.html" %}
+
 <h2>Comptes</h2>
 {% if renamed %}<p class="banner">Alias renommé.</p>{% endif %}
 {% if not accounts %}<p class="mut">Aucun compte.</p>{% else %}

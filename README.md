@@ -8,8 +8,8 @@ bank's own app, and the tool can only read balances and transactions.
 No payment can be made.
 
 > Status: early. Command-line sync to SQLite + CSV export, PDF statement import, local web
-> viewer with a per-bank dashboard and setup pages (bank consent, aliases), demo dataset,
-> health check. In-app scheduled sync and self-hosting (Docker Compose) are planned: see
+> viewer with a per-bank dashboard and setup pages (bank consent, aliases, scheduled sync),
+> demo dataset, health check. Self-hosting (Docker Compose) is planned: see
 > [ROADMAP.md](ROADMAP.md).
 
 ## How it works
@@ -76,7 +76,9 @@ uv run bank-explorer web --setup                          # also the setup pages
 
 ### Setup pages and the bank's redirect
 
-`web --setup` adds a Settings page: bank consent (link, renew), aliases, health checks.
+`web --setup` adds a Settings page: bank consent (link, renew), aliases, health checks,
+a daily sync time, a "sync now" button and the run log (counts and errors only). The
+daily sync runs while the app runs; a missed time (machine asleep) is caught up once.
 It is the only part of the viewer that reads the config and the session file; it is
 off by default. After approving at the bank, paste the address you landed on into the
 page. To have the bank bring you back to the app automatically, serve it over HTTPS on

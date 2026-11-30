@@ -16,6 +16,7 @@ from .services import accounts as accounts_service
 from .services import auth as auth_service
 from .services import demo as demo_service
 from .services import doctor as doctor_service
+from .services import runs as runs_service
 from .services import status as status_service
 from .services import sync as sync_service
 
@@ -89,8 +90,7 @@ def cmd_sync(cfg, args) -> int:
             state = load_state(cfg.state_file)
             accounts = sync_service.select_accounts(state, args.account)
             return _print_diagnosis(sync_service.diagnose(cfg, client, accounts, args.since))
-        report = sync_service.sync(cfg, client, store.connect(cfg.db_path), args.account,
-                                   args.since, args.backfill)
+        report = runs_service.run_sync(cfg, client, "cli", args.account, args.since, args.backfill)
     except sync_service.NoMatchingAccount:
         print("No matching account.", file=sys.stderr)
         return 1
@@ -184,8 +184,10 @@ def cmd_web(cfg, args) -> int:
             port = urllib.parse.urlparse(cfg.redirect_url).port or 8443
     if args.setup:
         auto = serves_redirect(cfg.redirect_url, tls, port)
-        setup = SetupOptions(cfg, config_path, _client(cfg), auto_callback=auto)
+        client = _client(cfg)
         store.connect(db_path).close()  # a first setup may come before any sync
+        runs_service.Scheduler(cfg, client).start()  # daily sync, if a time is set on the page
+        setup = SetupOptions(cfg, config_path, client, auto_callback=auto, scheduler_active=True)
     if not db_path.exists():
         print("No database in that directory: run 'sync' or 'demo' first.", file=sys.stderr)
         return 1
@@ -196,7 +198,7 @@ def cmd_web(cfg, args) -> int:
     scheme, host = ("https", "localhost") if tls else ("http", "127.0.0.1")
     print(f"Viewer on {scheme}://{host}:{port}  (Ctrl+C to stop)")
     if setup:
-        print("Setup pages on: bank consent, aliases."
+        print("Setup pages on: bank consent, aliases, scheduled sync."
               + (" Bank redirect served here." if setup.auto_callback
                  else " Bank redirect not served here: paste the address on the page."))
     ssl = {"ssl_certfile": str(Path(args.tls_cert).expanduser()),

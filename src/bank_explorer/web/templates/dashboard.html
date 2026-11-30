@@ -2,6 +2,11 @@
 {% set nav = "dashboard" %}
 {% block title %}Tableau de bord · bank-explorer{% endblock %}
 {% block content %}
+{% if last_run and (last_run.errors or last_run.interrupted) %}
+<p class="banner" role="status">Dernière synchro ({{ last_run.started_at[:16] | replace("T", " ") }} UTC) :
+  {% if last_run.interrupted %}interrompue{% else %}{{ last_run.errors }} erreur(s){% endif %}.
+  {% if setup_enabled %}<a href="/setup">Voir le détail</a>{% endif %}</p>
+{% endif %}
 {% for bank, left in expiring.items() %}
 <p class="banner" role="status"><strong>{{ bank }}</strong> :
   {% if left < 0 %}consentement expiré{% else %}consentement qui expire dans {{ left }} jour(s){% endif %}.

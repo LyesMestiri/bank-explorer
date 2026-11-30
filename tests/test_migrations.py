@@ -27,7 +27,7 @@ class MigrationTest(unittest.TestCase):
 
     def test_fresh_database(self):
         conn = store.connect(self.tmp / "new.db")
-        self.assertEqual(store.current_version(conn), 2)
+        self.assertEqual(store.current_version(conn), store.latest_version())
         cols = {r[1] for r in conn.execute("PRAGMA table_info(transactions)")}
         self.assertTrue({"source", "import_id"} <= cols)
         self.assertEqual(store.migrate(conn), [])  # idempotent

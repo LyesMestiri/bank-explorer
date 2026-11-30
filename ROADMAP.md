@@ -136,8 +136,20 @@ API client only.
 
 ## Step 5 — In-app scheduled sync
 
-- Daily sync time set in the UI; run log (counts, errors); "sync now" button.
-- Removes the step 0 stopgap.
+Status: done, tested with a fake API client only. No new dependency: a small daemon
+thread instead of APScheduler (one daily job does not need it).
+
+- Daily sync time set on the Settings page (`web --setup`), stored in the `settings`
+  table (migration 3). The scheduler runs while `web --setup` runs: every minute it
+  checks whether today's time has passed with no sync started since (schedule, button
+  or CLI), so a machine that slept through it catches up once on waking, never twice.
+- Run log in `sync_runs`: start, end, origin (schedule / button / CLI), counts and
+  error codes per account, never an amount or label; a run unfinished after an hour
+  shows as interrupted. The CLI `sync` is logged too.
+- "Sync now" button (runs in the background, the log refreshes until it ends); one
+  sync at a time per process. The dashboard warns when the last sync failed.
+- Replaces the step 0 stopgap only where the app runs continuously (step 6); on a
+  laptop the sync happens while the app is open.
 
 ## Step 6 — Self-hosting
 

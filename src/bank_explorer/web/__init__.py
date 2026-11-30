@@ -22,7 +22,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .. import store
-from ..services import logos, viewer
+from ..services import logos, runs, viewer
 from ..services.accounts import slug
 from ..services.status import days_left
 from . import setup as setup_pages
@@ -132,6 +132,7 @@ def create_app(db_path: Path, statements_dir: Path | None = None,
         db = conn()
         try:
             board = viewer.dashboard(db)
+            last_run = next(iter(runs.recent(db, 1)), None)
         finally:
             db.close()
         stale_before = (date.today() - timedelta(days=viewer.STALE_DAYS)).isoformat()
@@ -145,7 +146,7 @@ def create_app(db_path: Path, statements_dir: Path | None = None,
                         expiring[g.bank] = min(left, expiring.get(g.bank, left))
         return templates.TemplateResponse(request, "dashboard.html", {
             "board": board, "others": others, "stale_before": stale_before,
-            "expiring": expiring})
+            "expiring": expiring, "last_run": last_run})
 
     @app.get("/logos/{name}")
     def logo(name: str):

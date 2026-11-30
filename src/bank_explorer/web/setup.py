@@ -21,6 +21,7 @@ from ..config import Config, all_accounts, load_state
 from ..services import accounts as accounts_service
 from ..services import auth as auth_service
 from ..services import doctor as doctor_service
+from ..services import runs as runs_service
 from ..services.status import consent_statuses
 
 
@@ -30,6 +31,7 @@ class SetupOptions:
     config_path: Path
     client: object  # api.Client (a fake one in tests)
     auto_callback: bool = False  # the app itself serves the registered redirect URL
+    scheduler_active: bool = False  # the daily-sync thread runs in this process
     _banks: list[str] = field(default_factory=list)
 
 
@@ -86,14 +88,21 @@ def register(app: FastAPI, templates: Jinja2Templates, opts: SetupOptions | None
                                           status_code=400 if error else 200)
 
     @app.get("/setup", response_class=HTMLResponse)
-    def setup_page(request: Request, renamed: str | None = None):
+    def setup_page(request: Request, renamed: str | None = None, saved: str | None = None):
         if opts is None:
             return templates.TemplateResponse(request, "setup.html", {"enabled": False})
         o = opts
         state = load_state(o.cfg.state_file)
         app_id = o.cfg.application_id
+        conn = store.connect(o.cfg.db_path)
+        try:
+            sync_time = runs_service.get_setting(conn, "sync_time")
+            recent = runs_service.recent(conn)
+        finally:
+            conn.close()
         return templates.TemplateResponse(request, "setup.html", {
-            "enabled": True, "token": csrf_token, "renamed": renamed,
+            "enabled": True, "token": csrf_token, "renamed": renamed, "saved": saved,
+            "sync_time": sync_time, "runs": recent, "scheduler": o.scheduler_active,
             "checks": doctor_service.run(o.cfg, o.config_path, None),
             "app_id_tail": app_id[-4:] if len(app_id) > 8 else "",
             "redirect_url": o.cfg.redirect_url, "auto": o.auto_callback,
@@ -144,6 +153,43 @@ def register(app: FastAPI, templates: Jinja2Templates, opts: SetupOptions | None
         finally:
             conn.close()
         return RedirectResponse("/setup?renamed=1", status_code=303)
+
+    def runs_fragment(request: Request, o: SetupOptions, refused: bool = False,
+                      just_started: bool = False):
+        conn = store.connect(o.cfg.db_path)
+        try:
+            recent = runs_service.recent(conn)
+        finally:
+            conn.close()
+        return templates.TemplateResponse(request, "_runs.html", {
+            "runs": recent, "refused": refused,
+            # The run row appears a moment after the thread starts: keep polling once.
+            "polling": just_started or any(r.running for r in recent)})
+
+    @app.post("/setup/schedule")
+    async def setup_schedule(request: Request):
+        o = need()
+        data = await form_of(request)
+        conn = store.connect(o.cfg.db_path)
+        try:
+            value = data.get("time", "").strip() if data.get("enabled") else None
+            runs_service.set_sync_time(conn, value)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from None
+        finally:
+            conn.close()
+        return RedirectResponse("/setup?saved=1", status_code=303)
+
+    @app.post("/setup/sync-now", response_class=HTMLResponse)
+    async def setup_sync_now(request: Request):
+        o = need()
+        await form_of(request)
+        started = runs_service.start_in_background(o.cfg, o.client, "manual")
+        return runs_fragment(request, o, refused=not started, just_started=started)
+
+    @app.get("/setup/runs", response_class=HTMLResponse)
+    def setup_runs(request: Request):
+        return runs_fragment(request, need())
 
     if opts is not None:
         @app.get(callback_path(opts.cfg.redirect_url), response_class=HTMLResponse)

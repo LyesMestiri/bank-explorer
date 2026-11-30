@@ -1,0 +1,23 @@
+<div id="runs" {% if polling %}hx-get="/setup/runs" hx-trigger="load delay:2s" hx-swap="outerHTML"{% endif %}>
+  {% if refused %}<p class="banner">Une synchro est déjà en cours.</p>{% endif %}
+  {% if not runs %}<p class="mut">Aucune synchro enregistrée.</p>{% else %}
+  <table>
+    <thead><tr><th>Début (UTC)</th><th>Origine</th><th>État</th><th class="num">Comptes</th>
+      <th class="num">Nouvelles opérations</th><th>Détail</th></tr></thead>
+    <tbody>
+    {% for r in runs %}
+      <tr>
+        <td>{{ r.started_at[:16] | replace("T", " ") }}</td>
+        <td>{{ {"schedule": "planifiée", "manual": "bouton", "cli": "ligne de commande"}[r.trigger] }}</td>
+        <td class="{{ 'warn' if r.errors or r.interrupted }}">
+          {% if r.running %}en cours…{% elif r.interrupted %}interrompue
+          {% elif r.errors %}{{ r.errors }} erreur(s){% else %}OK{% endif %}</td>
+        <td class="num">{{ r.accounts }}</td><td class="num">{{ r.new_operations }}</td>
+        <td>{% if r.detail %}<details><summary class="small">voir</summary>
+          <pre class="small">{{ r.detail }}</pre></details>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</div>
