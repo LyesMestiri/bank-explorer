@@ -159,10 +159,6 @@ def cmd_web(cfg, args) -> int:
         print("The viewer needs the optional web dependencies: uv sync --extra web",
               file=sys.stderr)
         return 1
-    tls = bool(args.tls_cert or args.tls_key)
-    if tls and not (args.tls_cert and args.tls_key):
-        print("--tls-cert and --tls-key go together.", file=sys.stderr)
-        return 1
     setup = None
     if args.setup:
         if args.data_dir:
@@ -172,6 +168,16 @@ def cmd_web(cfg, args) -> int:
         cfg = load_config(args.config)
         config_path = _path(args.config or os.environ.get("BANK_EXPLORER_CONFIG", DEFAULT_CONFIG))
         db_path = cfg.db_path
+        if not (args.tls_cert or args.tls_key):  # [web] in the config, unless given here
+            args.tls_cert, args.tls_key = cfg.tls_cert, cfg.tls_key
+    tls = bool(args.tls_cert or args.tls_key)
+    if tls and not (args.tls_cert and args.tls_key):
+        print("TLS needs both a certificate and its key (--tls-cert/--tls-key or [web] in the config).",
+              file=sys.stderr)
+        return 1
+    if tls and not all(Path(p).expanduser().is_file() for p in (args.tls_cert, args.tls_key)):
+        print("TLS certificate or key file not found.", file=sys.stderr)
+        return 1
     elif args.data_dir:
         db_path = Path(args.data_dir).expanduser() / "bank-explorer.db"
     else:
@@ -401,7 +407,8 @@ def build_parser() -> argparse.ArgumentParser:
                    "directory can be imported (default: import disabled, viewer stays read-only)")
     s.add_argument("--setup", action="store_true", help="enables the setup pages (bank consent, "
                    "aliases): reads the config and state.json, signs API requests")
-    s.add_argument("--tls-cert", help="serve HTTPS with this certificate (e.g. made by mkcert)")
+    s.add_argument("--tls-cert", help="serve HTTPS with this certificate (e.g. made by mkcert); "
+                   "with --setup, defaults to tls_cert in the [web] section of the config")
     s.add_argument("--tls-key", help="private key of that certificate")
     s.set_defaults(func=cmd_web, needs_config=False)
 

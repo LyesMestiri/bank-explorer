@@ -26,3 +26,9 @@ initial_history_days = 730
 overlap_days = 10
 # Warn when a consent expires within this many days.
 renew_warning_days = 15
+
+[web]
+# Optional: HTTPS for `bank-explorer web --setup`, so the bank's redirect lands on the
+# app itself (port of redirect_url). Certificate made by mkcert, see the README.
+# tls_cert = "~/.config/enablebanking/tls/localhost.pem"
+# tls_key = "~/.config/enablebanking/tls/localhost-key.pem"

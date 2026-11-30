@@ -94,6 +94,9 @@ uv run bank-explorer web --setup \
   --tls-key ~/.config/enablebanking/tls/localhost-key.pem   # https://localhost:8443
 ```
 
+Or set `tls_cert` and `tls_key` in the `[web]` section of the config (see
+`config.example.toml`): `web --setup` then serves HTTPS on its own.
+
 `mkcert -install` adds a certificate authority to this machine's trust store: its key
 (`mkcert -CAROOT`) can sign a certificate for any site, so keep it private and never
 copy it to another machine.

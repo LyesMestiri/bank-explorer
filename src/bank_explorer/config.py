@@ -26,6 +26,8 @@ class Config:
     initial_history_days: int = 730
     overlap_days: int = 10
     renew_warning_days: int = 15
+    tls_cert: Path | None = None  # [web]: HTTPS for `web --setup` (bank redirect served by the app)
+    tls_key: Path | None = None
 
     @property
     def db_path(self) -> Path:
@@ -46,6 +48,7 @@ def load_config(path: str | None = None) -> Config:
     with cfg_path.open("rb") as fh:
         raw = tomllib.load(fh)
     eb, st, sy = raw.get("enablebanking", {}), raw.get("storage", {}), raw.get("sync", {})
+    web = raw.get("web", {})
     try:
         return Config(
             application_id=eb["application_id"],
@@ -57,6 +60,8 @@ def load_config(path: str | None = None) -> Config:
             initial_history_days=int(sy.get("initial_history_days", 730)),
             overlap_days=int(sy.get("overlap_days", 10)),
             renew_warning_days=int(sy.get("renew_warning_days", 15)),
+            tls_cert=_path(web["tls_cert"]) if web.get("tls_cert") else None,
+            tls_key=_path(web["tls_key"]) if web.get("tls_key") else None,
         )
     except KeyError as exc:
         raise SystemExit(f"Missing config key: {exc}") from None
