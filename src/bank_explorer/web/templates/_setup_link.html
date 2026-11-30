@@ -1,0 +1,14 @@
+<div class="banner">
+  <p><strong>{{ bank }}</strong> : ouvre ce lien et valide l'accès chez ta banque (valable 30 min).</p>
+  <p><a href="{{ url }}" target="_blank" rel="noopener noreferrer">Ouvrir la page de validation ↗</a></p>
+  {% if auto %}
+  <p class="small">Une fois validé, la banque te ramène sur cette application, dans l'onglet ouvert.</p>
+  {% endif %}
+</div>
+<form method="post" action="/setup/finish">
+  <input type="hidden" name="token" value="{{ token }}">
+  <p><label>{% if auto %}Si le retour automatique échoue, colle{% else %}Après validation, colle{% endif %}
+    ici l'adresse complète de la page d'arrivée (une erreur de connexion est normale)
+    <input name="redirect" required size="60" autocomplete="off"></label>
+    <button type="submit">Terminer</button></p>
+</form>

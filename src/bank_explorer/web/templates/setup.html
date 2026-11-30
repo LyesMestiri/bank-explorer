@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% set nav = "setup" %}
+{% block title %}Réglages · bank-explorer{% endblock %}
+{% block content %}
+<h1>Réglages</h1>
+{% if not enabled %}
+<p class="banner">Réglages désactivés. Lance le viewer avec
+  <code>bank-explorer web --setup</code> pour lier une banque, renouveler un consentement
+  ou renommer un compte.</p>
+{% else %}
+
+<h2>Banques liées</h2>
+{% if not consents %}<p class="mut">Aucune banque liée.</p>{% else %}
+<table>
+  <thead><tr><th>Banque</th><th class="num">Comptes</th><th>Consentement jusqu'au</th><th></th></tr></thead>
+  <tbody>
+  {% for c in consents %}
+    <tr>
+      <td>{{ c.bank }}</td><td class="num">{{ c.n_accounts }}</td>
+      <td class="{{ 'warn' if c.flag != 'ok' }}">{{ (c.valid_until or '?')[:10] }}
+        {% if c.days_left is not none %}
+          ({% if c.flag == "EXPIRED" %}expiré{% else %}{{ c.days_left }} j{% endif %})
+        {% endif %}</td>
+      <td><form hx-post="/setup/link" hx-target="#link" hx-swap="innerHTML">
+        <input type="hidden" name="token" value="{{ token }}">
+        <input type="hidden" name="bank" value="{{ c.bank }}">
+        <button type="submit">Renouveler</button></form></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+<h2>Lier une banque</h2>
+<form hx-post="/setup/link" hx-target="#link" hx-swap="innerHTML">
+  <input type="hidden" name="token" value="{{ token }}">
+  <p><label>Banque ({{ country }})
+    <input name="bank" list="banks" required autocomplete="off"></label>
+    <datalist id="banks">{% for b in banks %}<option value="{{ b }}">{% endfor %}</datalist>
+    <button type="submit">Obtenir le lien de validation</button></p>
+  {% if not banks %}<p class="mut small">Liste des banques indisponible (API) : saisis le nom exact.</p>{% endif %}
+</form>
+<div id="link" aria-live="polite"></div>
+
+<h2>Comptes</h2>
+{% if renamed %}<p class="banner">Alias renommé.</p>{% endif %}
+{% if not accounts %}<p class="mut">Aucun compte.</p>{% else %}
+<table>
+  <thead><tr><th>Banque</th><th>Compte</th><th>IBAN</th><th>Devise</th><th>Renommer</th></tr></thead>
+  <tbody>
+  {% for a in accounts %}
+    <tr><td>{{ a.bank }}</td><td><strong>{{ a.alias }}</strong><br><span class="mut small">{{ a.name }}</span></td>
+      <td>{{ a.iban_masked }}</td><td>{{ a.currency }}</td>
+      <td><form method="post" action="/setup/alias">
+        <input type="hidden" name="token" value="{{ token }}">
+        <input type="hidden" name="old" value="{{ a.alias }}">
+        <input name="new" required pattern="[a-z0-9][a-z0-9\-]*" size="14" aria-label="Nouvel alias pour {{ a.alias }}">
+        <button type="submit">OK</button></form></td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+<h2>Configuration</h2>
+<p class="mut small">Lecture seule : modifie <code>config.toml</code> à la main puis relance le viewer.
+  La clé privée n'est jamais affichée.</p>
+<ul>
+  <li>Identifiant d'application : {% if app_id_tail %}…{{ app_id_tail }}{% else %}<span class="warn">non renseigné</span>{% endif %}</li>
+  <li>URL de retour : <code>{{ redirect_url }}</code> ·
+    {% if auto %}retour automatique actif{% else %}<span class="mut">retour automatique inactif (lance avec
+      <code>--tls-cert</code>/<code>--tls-key</code> sur le port de cette URL), colle l'adresse à la place</span>{% endif %}</li>
+</ul>
+<table>
+  <tbody>
+  {% for c in checks %}
+    <tr><td>{{ "OK" if c.ok else "Problème" }}</td><td>{{ c.name }}</td><td class="mut">{{ c.hint if not c.ok }}</td></tr>
+  {% endfor %}
+    <tr id="api-check"><td colspan="3">
+      <form hx-post="/setup/check" hx-target="#api-check" hx-swap="outerHTML">
+        <input type="hidden" name="token" value="{{ token }}">
+        <button type="submit">Tester l'accès à l'API</button></form></td></tr>
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

@@ -8,8 +8,8 @@ bank's own app, and the tool can only read balances and transactions.
 No payment can be made.
 
 > Status: early. Command-line sync to SQLite + CSV export, PDF statement import, local web
-> viewer with a per-bank dashboard, demo dataset, health check. A web interface
-> (Docker Compose, self-hosted) and PDF statement import are planned: see
+> viewer with a per-bank dashboard and setup pages (bank consent, aliases), demo dataset,
+> health check. In-app scheduled sync and self-hosting (Docker Compose) are planned: see
 > [ROADMAP.md](ROADMAP.md).
 
 ## How it works
@@ -71,7 +71,30 @@ uv run bank-explorer statements import <folder> --account <alias> [--bank B --na
 uv run bank-explorer demo                              # fictitious database in ~/bank-explorer-demo
 uv run bank-explorer web --data-dir ~/bank-explorer-demo   # viewer on http://127.0.0.1:8765
 #   add --statements-dir <folder of PDFs> to enable the Imports page (preview, then confirm)
+uv run bank-explorer web --setup                          # also the setup pages: link or renew a bank, aliases
 ```
+
+### Setup pages and the bank's redirect
+
+`web --setup` adds a Settings page: bank consent (link, renew), aliases, health checks.
+It is the only part of the viewer that reads the config and the session file; it is
+off by default. After approving at the bank, paste the address you landed on into the
+page. To have the bank bring you back to the app automatically, serve it over HTTPS on
+the redirect URL's port with a locally trusted certificate:
+
+```bash
+brew install mkcert && mkcert -install      # local certificate authority, trusted by this machine
+mkdir -p ~/.config/enablebanking/tls && cd ~/.config/enablebanking/tls
+mkcert -cert-file localhost.pem -key-file localhost-key.pem localhost 127.0.0.1
+chmod 600 localhost-key.pem
+uv run bank-explorer web --setup \
+  --tls-cert ~/.config/enablebanking/tls/localhost.pem \
+  --tls-key ~/.config/enablebanking/tls/localhost-key.pem   # https://localhost:8443
+```
+
+`mkcert -install` adds a certificate authority to this machine's trust store: its key
+(`mkcert -CAROOT`) can sign a certificate for any site, so keep it private and never
+copy it to another machine.
 
 After the bank approval, the browser shows a connection error on
 `localhost`: that is expected. Copy the full address from the address bar.

@@ -6,12 +6,14 @@ the config, the key or state.json. Assets are served from this package.
 from __future__ import annotations
 
 import hmac
+import html
 import re
 import secrets
 import urllib.parse
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.exception_handlers import http_exception_handler
 from datetime import date, timedelta
 
 from fastapi.responses import FileResponse, HTMLResponse
@@ -23,6 +25,8 @@ from .. import store
 from ..services import logos, viewer
 from ..services.accounts import slug
 from ..services.status import days_left
+from . import setup as setup_pages
+from .setup import SetupOptions
 
 HERE = Path(__file__).parent
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
@@ -31,6 +35,7 @@ CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self';
 
 
 SYMBOLS = {"EUR": "\u20ac"}
+RENEW_WARNING_DAYS = 15
 
 
 def money(cents: int | None, currency: str = "") -> str:
@@ -67,9 +72,10 @@ def list_folders(root: Path, depth: int = 3) -> list[str]:
 
 
 def create_app(db_path: Path, statements_dir: Path | None = None,
-               logo_dir: Path | None = None) -> FastAPI:
+               logo_dir: Path | None = None, setup: "SetupOptions | None" = None) -> FastAPI:
     """statements_dir enables the import page: only folders under it can be imported.
-    Without it the app has no write path at all."""
+    setup enables the setup pages (consent, aliases), the only part that reads the config
+    and state.json. Without either the app has no write path at all."""
     logo_dir = logo_dir or db_path.parent / "logos"
     csrf_token = secrets.token_urlsafe(32)  # new at each start; only pages served by this app know it
     app = FastAPI(title="bank-explorer", docs_url=None, redoc_url=None, openapi_url=None)
@@ -79,6 +85,7 @@ def create_app(db_path: Path, statements_dir: Path | None = None,
     templates.env.filters["money"] = money
     templates.env.filters["initials"] = initials
     templates.env.filters["slug"] = slug
+    templates.env.globals["setup_enabled"] = setup is not None
     templates.env.globals["has_logo"] = lambda bank: logos.find(logo_dir, bank) is not None
 
     @app.middleware("http")
@@ -91,6 +98,14 @@ def create_app(db_path: Path, statements_dir: Path | None = None,
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Cache-Control"] = "no-store"
         return response
+
+    @app.exception_handler(HTTPException)
+    async def http_error(request: Request, exc: HTTPException):
+        # HTMX swaps the answer into the page: give it a readable message, not JSON.
+        if request.headers.get("HX-Request"):
+            return HTMLResponse(f'<p class="banner warn">{html.escape(str(exc.detail))}</p>',
+                                status_code=exc.status_code)
+        return await http_exception_handler(request, exc)
 
     def conn():
         if not db_path.exists():
@@ -121,8 +136,16 @@ def create_app(db_path: Path, statements_dir: Path | None = None,
             db.close()
         stale_before = (date.today() - timedelta(days=viewer.STALE_DAYS)).isoformat()
         others = {c: v for c, v in board.totals.items() if c != board.main_currency}
+        expiring: dict[str, int] = {}  # bank -> days left, from the database (never state.json)
+        for g in board.banks:
+            for a in g.accounts:
+                if a.consent_until:
+                    left = days_left(a.consent_until)
+                    if left <= RENEW_WARNING_DAYS:
+                        expiring[g.bank] = min(left, expiring.get(g.bank, left))
         return templates.TemplateResponse(request, "dashboard.html", {
-            "board": board, "others": others, "stale_before": stale_before})
+            "board": board, "others": others, "stale_before": stale_before,
+            "expiring": expiring})
 
     @app.get("/logos/{name}")
     def logo(name: str):
@@ -226,4 +249,5 @@ def create_app(db_path: Path, statements_dir: Path | None = None,
         data = await form_of(request)
         return result(request, data, False)
 
+    setup_pages.register(app, templates, setup, form_of, csrf_token)
     return app

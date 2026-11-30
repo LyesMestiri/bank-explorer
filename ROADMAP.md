@@ -18,7 +18,8 @@ Principles that apply to every step:
 - Account numbers are never stored in full; accounts are identified by alias.
 - The web app reads the database only (read-only connection) and never
   `state.json`, which holds API session identifiers. The sync mirrors the
-  non-secret account metadata into the `accounts` table for it.
+  non-secret account metadata into the `accounts` table for it. Single exception:
+  the setup pages (step 4), off unless the app is started with `--setup`.
 
 ## Stack
 
@@ -116,10 +117,22 @@ parser dependency is the optional extra `pdf`.
 
 ## Step 4 — Set up from the UI
 
-- Settings: application ID, key path (checked, never displayed), redirect URL.
-- Bank search, consent link, automatic callback on `/callback` when the app
-  runs on HTTPS localhost (mkcert); paste-the-URL fallback otherwise.
-- Account aliases, consent renewal, expiry warning 15 days ahead.
+Status: done (`bank-explorer web --setup [--tls-cert C --tls-key K]`), tested with a fake
+API client only.
+
+- Settings shown read-only: application ID (last 4 characters), redirect URL, the
+  `doctor` checks and an "API access" test. The key is checked, never displayed. The
+  config file is edited by hand (decision 2026-11-30: the web server cannot change
+  which key it uses).
+- Bank search (list from the API), consent link, automatic callback on the redirect
+  URL's path when the app serves that URL itself (HTTPS on localhost with a mkcert
+  certificate, port of the redirect URL); paste-the-address fallback otherwise.
+  The state token is single use and expires after 30 minutes.
+- Account aliases, consent renewal, expiry warning 15 days ahead on the dashboard.
+- Renewal keeps aliases: accounts of the new consent are matched to the previous
+  ones of the same bank (masked IBAN, currency, product), so history stays on one
+  alias; the old session is dropped once all its accounts are carried over. The CLI
+  `auth finish` uses the same service.
 
 ## Step 5 — In-app scheduled sync
 

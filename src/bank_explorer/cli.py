@@ -7,15 +7,13 @@ from __future__ import annotations
 
 import argparse
 import os
-import secrets
 import sys
-import urllib.parse
-from datetime import datetime, timedelta, timezone
 
 from . import store
 from .api import ApiError, Client
-from .config import all_accounts, load_config, load_state, save_state
+from .config import load_config, load_state
 from .services import accounts as accounts_service
+from .services import auth as auth_service
 from .services import demo as demo_service
 from .services import doctor as doctor_service
 from .services import status as status_service
@@ -37,44 +35,27 @@ def cmd_banks(cfg, args) -> int:
 
 
 def cmd_auth_start(cfg, args) -> int:
-    state = load_state(cfg.state_file)
-    token = secrets.token_urlsafe(24)
-    valid_until = (datetime.now(timezone.utc) + timedelta(days=args.days)).isoformat(
-        timespec="seconds")
-    resp = _client(cfg).start_auth(args.bank, args.country or cfg.country,
-                                   cfg.redirect_url, token, valid_until)
-    state["pending"][token] = {"bank": args.bank, "country": args.country or cfg.country}
-    save_state(cfg.state_file, state)
+    url = auth_service.start(cfg, _client(cfg), args.bank, args.country, args.days)
     print("Open this link, approve access in your bank's app, then run:")
     print('  bank-explorer auth finish "<address you landed on>"\n')
-    print(resp["url"])
+    print(url)
     return 0
 
 
 def cmd_auth_finish(cfg, args) -> int:
-    state = load_state(cfg.state_file)
-    query = urllib.parse.parse_qs(urllib.parse.urlparse(args.redirect).query)
-    if "error" in query:
-        print(f"Bank returned an error: {query['error'][0]}", file=sys.stderr)
+    try:
+        code, token = auth_service.parse_redirect(args.redirect)
+        conn = store.connect(cfg.db_path)
+        try:
+            result = auth_service.finish(cfg, _client(cfg), code, token, conn)
+        finally:
+            conn.close()
+    except auth_service.AuthError as exc:
+        print(exc, file=sys.stderr)
         return 1
-    code, token = query.get("code", [None])[0], query.get("state", [None])[0]
-    if not code or token not in state["pending"]:
-        print("Missing code or unknown state: run 'auth start' again.", file=sys.stderr)
-        return 1
-    pending = state["pending"].pop(token)
-    resp = _client(cfg).create_session(code)
-
-    taken = {a["alias"] for a in all_accounts(state)}
-    accounts = accounts_service.build_accounts(pending["bank"], resp.get("accounts", []), taken)
-    state["sessions"][resp["session_id"]] = {
-        "bank": pending["bank"],
-        "country": pending["country"],
-        "valid_until": (resp.get("access") or {}).get("valid_until", ""),
-        "accounts": accounts,
-    }
-    save_state(cfg.state_file, state)
-    print(f"Session stored: {len(accounts)} account(s).")
-    _print_accounts(accounts)
+    print(f"Session stored: {len(result.accounts)} account(s), "
+          f"{len(result.kept)} alias(es) kept from the previous consent.")
+    _print_accounts(result.accounts)
     return 0
 
 
@@ -173,24 +154,55 @@ def cmd_web(cfg, args) -> int:
         import uvicorn
 
         from .web import create_app
+        from .web.setup import SetupOptions, serves_redirect
     except ModuleNotFoundError:
         print("The viewer needs the optional web dependencies: uv sync --extra web",
               file=sys.stderr)
         return 1
-    if args.data_dir:
+    tls = bool(args.tls_cert or args.tls_key)
+    if tls and not (args.tls_cert and args.tls_key):
+        print("--tls-cert and --tls-key go together.", file=sys.stderr)
+        return 1
+    setup = None
+    if args.setup:
+        if args.data_dir:
+            print("--setup uses the data directory of the config: drop --data-dir.", file=sys.stderr)
+            return 1
+        from .config import DEFAULT_CONFIG, _path
+        cfg = load_config(args.config)
+        config_path = _path(args.config or os.environ.get("BANK_EXPLORER_CONFIG", DEFAULT_CONFIG))
+        db_path = cfg.db_path
+    elif args.data_dir:
         db_path = Path(args.data_dir).expanduser() / "bank-explorer.db"
     else:
         db_path = load_config(args.config).db_path
+    port = args.port
+    if port is None:
+        port = 8765
+        if args.setup and tls:  # serve the registered redirect URL itself when possible
+            import urllib.parse
+            port = urllib.parse.urlparse(cfg.redirect_url).port or 8443
+    if args.setup:
+        auto = serves_redirect(cfg.redirect_url, tls, port)
+        setup = SetupOptions(cfg, config_path, _client(cfg), auto_callback=auto)
+        store.connect(db_path).close()  # a first setup may come before any sync
     if not db_path.exists():
         print("No database in that directory: run 'sync' or 'demo' first.", file=sys.stderr)
         return 1
-    print(f"Viewer on http://127.0.0.1:{args.port}  (Ctrl+C to stop)")
     statements_dir = Path(args.statements_dir).expanduser() if args.statements_dir else None
     if statements_dir and not statements_dir.is_dir():
         print("--statements-dir is not a directory.", file=sys.stderr)
         return 1
-    uvicorn.run(create_app(db_path, statements_dir), host="127.0.0.1", port=args.port, access_log=False,
-                log_level="warning")
+    scheme, host = ("https", "localhost") if tls else ("http", "127.0.0.1")
+    print(f"Viewer on {scheme}://{host}:{port}  (Ctrl+C to stop)")
+    if setup:
+        print("Setup pages on: bank consent, aliases."
+              + (" Bank redirect served here." if setup.auto_callback
+                 else " Bank redirect not served here: paste the address on the page."))
+    ssl = {"ssl_certfile": str(Path(args.tls_cert).expanduser()),
+           "ssl_keyfile": str(Path(args.tls_key).expanduser())} if tls else {}
+    uvicorn.run(create_app(db_path, statements_dir, setup=setup), host="127.0.0.1", port=port,
+                access_log=False, log_level="warning", **ssl)
     return 0
 
 
@@ -381,9 +393,14 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("web", help="local read-only viewer on 127.0.0.1")
     s.add_argument("--data-dir", help="directory holding the database "
                    "(default: data_dir from the config; use the demo directory to try it)")
-    s.add_argument("--port", type=int, default=8765)
+    s.add_argument("--port", type=int, help="default 8765; with --setup and TLS, the port of "
+                   "the redirect URL, so the bank's redirect lands on this app")
     s.add_argument("--statements-dir", help="enables the import page: only folders under this "
                    "directory can be imported (default: import disabled, viewer stays read-only)")
+    s.add_argument("--setup", action="store_true", help="enables the setup pages (bank consent, "
+                   "aliases): reads the config and state.json, signs API requests")
+    s.add_argument("--tls-cert", help="serve HTTPS with this certificate (e.g. made by mkcert)")
+    s.add_argument("--tls-key", help="private key of that certificate")
     s.set_defaults(func=cmd_web, needs_config=False)
 
     st = sub.add_parser("statements", help="PDF bank statements (needs the 'pdf' extra)")

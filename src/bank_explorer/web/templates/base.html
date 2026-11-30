@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="htmx-config" content='{"includeIndicatorStyles": false}'>
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "responseHandling": [{"code": "204", "swap": false}, {"code": "[2345]..", "swap": true}]}'>
   <title>{% block title %}bank-explorer{% endblock %}</title>
   <link rel="stylesheet" href="/static/app.css">
   <script src="/static/htmx.min.js" defer></script>
@@ -14,6 +14,7 @@
     <a href="/accounts" {% if nav == "accounts" %}aria-current="page"{% endif %}>Comptes</a>
     <a href="/operations" {% if nav == "all" %}aria-current="page"{% endif %}>Toutes les opérations</a>
     <a href="/imports" {% if nav == "imports" %}aria-current="page"{% endif %}>Imports</a>
+    <a href="/setup" {% if nav == "setup" %}aria-current="page"{% endif %}>Réglages</a>
   </nav>
   <main>{% block content %}{% endblock %}</main>
 </body>

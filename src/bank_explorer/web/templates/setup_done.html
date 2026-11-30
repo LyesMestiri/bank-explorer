@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% set nav = "setup" %}
+{% block title %}Validation · bank-explorer{% endblock %}
+{% block content %}
+{% if error %}
+<p class="banner"><strong>Échec :</strong> {{ error }}</p>
+{% else %}
+<p class="banner"><strong>{{ result.bank }} liée</strong> : {{ result.accounts | length }} compte(s),
+  consentement jusqu'au {{ result.valid_until[:10] or "?" }}.</p>
+<ul>
+  {% for a in result.accounts %}
+  <li><strong>{{ a.alias }}</strong> {{ a.iban_masked }} {{ a.currency }} <span class="mut">{{ a.name }}</span>
+    {% if a.alias in result.kept %}<span class="badge">alias conservé</span>{% else %}<span class="badge">nouveau</span>{% endif %}</li>
+  {% endfor %}
+</ul>
+<p class="mut">Lance <code>bank-explorer sync</code> pour récupérer les opérations.</p>
+{% endif %}
+<p><a href="/setup">Retour aux réglages</a></p>
+{% endblock %}

@@ -2,6 +2,12 @@
 {% set nav = "dashboard" %}
 {% block title %}Tableau de bord · bank-explorer{% endblock %}
 {% block content %}
+{% for bank, left in expiring.items() %}
+<p class="banner" role="status"><strong>{{ bank }}</strong> :
+  {% if left < 0 %}consentement expiré{% else %}consentement qui expire dans {{ left }} jour(s){% endif %}.
+  {% if setup_enabled %}<a href="/setup">Renouveler</a>{% else %}Renouvelle-le avec
+  <code>bank-explorer web --setup</code> (ou <code>auth start</code>).{% endif %}</p>
+{% endfor %}
 {% if not board.banks %}
 <p class="mut">Aucun compte : lance <code>bank-explorer sync</code> (ou <code>demo</code>).</p>
 {% else %}
