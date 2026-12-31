@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from ..store import to_cents
@@ -38,6 +38,7 @@ DATE_X_MAX = 50  # an operation starts with a date in the left margin; details s
 BALANCE = re.compile(r"^SOLDE(CREDITEUR|DEBITEUR)AU(\d\d)\.(\d\d)\.(\d{4})")
 PERIOD = re.compile(r"du(\d{1,2})([a-z]+?)(\d{4})au(\d{1,2})([a-z]+?)(\d{4})")
 FOOTER_Y = 780  # page footers (references, page ids) sit below this line
+EARLY_DAYS = 4  # a statement may list operations booked just before the period it prints
 
 
 def _norm(text: str) -> str:
@@ -92,12 +93,13 @@ def _period(lines) -> tuple[date, date]:
 
 def _iso_day(dm: str, start: date, end: date) -> str:
     day, month = int(dm[:2]), int(dm[3:])
-    for year in (end.year, start.year):
+    earliest = start - timedelta(days=EARLY_DAYS)
+    for year in (end.year, start.year, earliest.year):
         try:
             d = date(year, month, day)
         except ValueError:
             continue
-        if start <= d <= end:
+        if earliest <= d <= end:
             return d.isoformat()
     raise StatementError("operation date outside the statement period")
 

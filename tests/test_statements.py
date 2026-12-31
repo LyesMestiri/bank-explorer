@@ -68,6 +68,21 @@ class ParserTest(unittest.TestCase):
         self.assertEqual([o.date for o in st.operations], ["2025-12-31", "2026-01-02"])
         self.assertEqual(st.operations[1].value_date, "2026-01-01")
 
+    def test_operation_booked_just_before_the_period(self):
+        st = bnp.parse(self.pdf(period=((2026, 10, 21), (2026, 11, 21)),
+                                ops=[("20.10", "CARTE A", "19.10", -100, []),
+                                     ("02.11", "CARTE B", "02.11", -200, [])]))
+        self.assertEqual([o.date for o in st.operations], ["2026-10-20", "2026-11-02"])
+        # across a year boundary the early day belongs to the previous year
+        st = bnp.parse(self.pdf(period=((2026, 1, 1), (2026, 2, 1)),
+                                ops=[("31.12", "CARTE C", "31.12", -100, [])]))
+        self.assertEqual(st.operations[0].date, "2025-12-31")
+
+    def test_operation_far_before_the_period_rejected(self):
+        with self.assertRaisesRegex(StatementError, "outside the statement period"):
+            bnp.parse(self.pdf(period=((2026, 10, 21), (2026, 11, 21)),
+                               ops=[("16.10", "CARTE A", "16.10", -100, [])]))
+
     def test_legacy_accent_encoding(self):
         # Pre-April-2024 files: "é" printed as "Ø" in headers, months and labels.
         for period in (((2025, 11, 21), (2025, 12, 21)), ((2026, 1, 21), (2026, 2, 21)),
